@@ -13,6 +13,7 @@ Download videos, music, and playlists from YouTube, Facebook, Instagram, TikTok,
 ![Language](https://img.shields.io/badge/language-Kotlin-7F52FF?logo=kotlin&logoColor=white)
 ![License](https://img.shields.io/badge/license-GPL--3.0-blue)
 ![Status](https://img.shields.io/badge/status-active-success)
+[![Telegram](https://img.shields.io/badge/Telegram-YawStar-26A5E4?style=flat-square&logo=telegram&logoColor=white)](https://t.me/yawstarofficial)
 
 </div>
 
