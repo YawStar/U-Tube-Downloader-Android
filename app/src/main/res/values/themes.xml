@@ -1,0 +1,9 @@
+<resources>
+    <!-- Patch 23: follows the phone's Light / Dark mode (no dark flash at start in Light mode) and opts out of
+         the phone's "force dark" so Xiaomi / MIUI / HyperOS cannot change the app's own colours. -->
+    <style name="Theme.App" parent="@android:style/Theme.DeviceDefault.DayNight">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+</resources>

@@ -1,0 +1,441 @@
+package com.yawstar.utubedownloader
+
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.widget.Toast
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.text.input.ImeAction
+import kotlinx.coroutines.delay
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+
+private val Brand = Color(0xFFD0BCFF)
+private val DarkScheme = darkColorScheme(primary = Brand, onPrimary = Color(0xFF1F0A4F),
+    background = Color(0xFF121214), surface = Color(0xFF121214), surfaceVariant = Color(0xFF26262B))
+private val LightScheme = lightColorScheme(primary = Color(0xFF6750A4), background = Color(0xFFFFFBFE),
+    surface = Color(0xFFFFFBFE), surfaceVariant = Color(0xFFF0ECF4))
+
+/** Patch 48: one set of colours for an accent (dark and light). */
+private class AccentSet(val p: Color, val onP: Color, val pc: Color, val onPc: Color, val sc: Color, val onSc: Color)
+
+private val accentsDark = mapOf(
+    "blue" to AccentSet(Color(0xFFA8C8FF), Color(0xFF003062), Color(0xFF00468B), Color(0xFFD6E3FF), Color(0xFF3E4759), Color(0xFFDAE2F9)),
+    "red" to AccentSet(Color(0xFFFFB4AB), Color(0xFF690005), Color(0xFF93000A), Color(0xFFFFDAD6), Color(0xFF5D3F3C), Color(0xFFFFDAD6)),
+    "green" to AccentSet(Color(0xFF78DC77), Color(0xFF003A03), Color(0xFF005313), Color(0xFF94F990), Color(0xFF3A4B39), Color(0xFFD4E8D0)),
+    "yellow" to AccentSet(Color(0xFFE9C400), Color(0xFF3A3000), Color(0xFF554600), Color(0xFFFFE170), Color(0xFF4B4732), Color(0xFFEDE2BB)),
+    "orange" to AccentSet(Color(0xFFFFB783), Color(0xFF502400), Color(0xFF723610), Color(0xFFFFDCC6), Color(0xFF5A4133), Color(0xFFFFDCC6)),
+    "mono" to AccentSet(Color(0xFFC6C6C6), Color(0xFF1B1B1B), Color(0xFF3A3A3A), Color(0xFFE2E2E2), Color(0xFF3F3F3F), Color(0xFFE2E2E2)),
+)
+private val accentsLight = mapOf(
+    "blue" to AccentSet(Color(0xFF005AC1), Color.White, Color(0xFFD8E2FF), Color(0xFF001A41), Color(0xFFDAE2F9), Color(0xFF131C2B)),
+    "red" to AccentSet(Color(0xFFBA1A1A), Color.White, Color(0xFFFFDAD6), Color(0xFF410002), Color(0xFFFFDAD6), Color(0xFF2C1512)),
+    "green" to AccentSet(Color(0xFF006E1C), Color.White, Color(0xFF94F990), Color(0xFF002204), Color(0xFFD7E8D0), Color(0xFF121F0F)),
+    "yellow" to AccentSet(Color(0xFF6D5E00), Color.White, Color(0xFFFFE170), Color(0xFF211B00), Color(0xFFEDE2BB), Color(0xFF211B00)),
+    "orange" to AccentSet(Color(0xFF9A4600), Color.White, Color(0xFFFFDCC6), Color(0xFF311300), Color(0xFFFFDCC6), Color(0xFF2B1708)),
+    "mono" to AccentSet(Color(0xFF3B3B3B), Color.White, Color(0xFFE2E2E2), Color(0xFF1B1B1B), Color(0xFFE2E2E2), Color(0xFF1B1B1B)),
+)
+
+/** Patch 48: the colour scheme from Theme (light / dark), Accents and High contrast. */
+@Composable
+private fun appScheme(dark: Boolean): androidx.compose.material3.ColorScheme {
+    val ctx = LocalContext.current
+    var s = if (dark) DarkScheme else LightScheme
+    if (Prefs.accent == "material_you" && android.os.Build.VERSION.SDK_INT >= 31) {
+        s = if (dark) androidx.compose.material3.dynamicDarkColorScheme(ctx) else androidx.compose.material3.dynamicLightColorScheme(ctx)
+    } else {
+        (if (dark) accentsDark else accentsLight)[Prefs.accent]?.let { a ->
+            s = s.copy(primary = a.p, onPrimary = a.onP, primaryContainer = a.pc, onPrimaryContainer = a.onPc,
+                secondaryContainer = a.sc, onSecondaryContainer = a.onSc, surfaceTint = a.p)
+        }
+    }
+    if (Prefs.highContrast) {
+        s = if (dark) s.copy(background = Color.Black, surface = Color.Black, surfaceVariant = Color(0xFF1A1A1A),
+            onBackground = Color.White, onSurface = Color.White, onSurfaceVariant = Color(0xFFE0E0E0),
+            surfaceContainerLowest = Color.Black, surfaceContainerLow = Color(0xFF050505), surfaceContainer = Color(0xFF0C0C0C),
+            surfaceContainerHigh = Color(0xFF141414), surfaceContainerHighest = Color(0xFF1E1E1E), outline = Color(0xFFBDBDBD))
+        else s.copy(background = Color.White, surface = Color.White, surfaceVariant = Color(0xFFEDEDED),
+            onBackground = Color.Black, onSurface = Color.Black, onSurfaceVariant = Color(0xFF2A2A2A),
+            surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFFAFAFA), surfaceContainer = Color(0xFFF3F3F3),
+            surfaceContainerHigh = Color(0xFFECECEC), surfaceContainerHighest = Color(0xFFE4E4E4), outline = Color(0xFF444444))
+    }
+    return s
+}
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val shared = if (intent?.action == Intent.ACTION_SEND)
+            intent.getStringExtra(Intent.EXTRA_TEXT) ?: "" else ""
+        setContent {
+            val dark = when (Prefs.theme) { "light" -> false; "dark" -> true; else -> isSystemInDarkTheme() }
+            val scheme = appScheme(dark)
+            // Patch 23: status bar / navigation bar follow Light / Dark mode (icons stay readable in both)
+            SideEffect {
+                window.statusBarColor = scheme.background.toArgb()
+                window.navigationBarColor = scheme.background.toArgb()
+                val c = WindowCompat.getInsetsController(window, window.decorView)
+                c.isAppearanceLightStatusBars = !dark
+                c.isAppearanceLightNavigationBars = !dark
+            }
+            MaterialTheme(colorScheme = scheme) {
+                Surface(Modifier.fillMaxSize()) {
+                    // Patch 22: first-launch setup wizard; shown only until it is finished once
+                    var setupDone by remember { mutableStateOf(AppPrefs.setupDone(this@MainActivity)) }
+                    if (setupDone) AppRoot(shared) else SetupWizard { setupDone = true }
+                }
+            }
+        }
+    }
+}
+
+private fun extractUrl(s: String) = Regex("https?://\\S+").find(s)?.value
+
+private class Site(val name: String, val url: String, val logo: Int)
+private val sites = listOf(
+    Site("YouTube", "https://m.youtube.com", R.drawable.logo_youtube),
+    Site("Facebook", "https://m.facebook.com", R.drawable.logo_facebook),
+    Site("X", "https://x.com", R.drawable.logo_x),
+    Site("Instagram", "https://www.instagram.com", R.drawable.logo_instagram),
+    Site("TikTok", "https://www.tiktok.com", R.drawable.logo_tiktok),
+    Site("Vimeo", "https://vimeo.com", R.drawable.logo_vimeo),
+    Site("Dailymotion", "https://www.dailymotion.com", R.drawable.logo_dailymotion),
+    Site("Twitch", "https://m.twitch.tv", R.drawable.logo_twitch),
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AppRoot(shared: String) {
+    val ctx = LocalContext.current
+    var tab by remember { mutableIntStateOf(Prefs.homeScreen(ctx)) }
+    var browser by remember { mutableStateOf<String?>(null) }
+    var login by remember { mutableStateOf(false) }
+    var loginUrl by remember { mutableStateOf<String?>(null) }       // which website to sign in to (null = YouTube)
+    var loginReopen by remember { mutableStateOf(false) }             // after signing in, open the format sheet of the link again
+    var searching by remember { mutableStateOf(false) }
+    var sheetUrl by remember { mutableStateOf(extractUrl(shared)) }
+    var playlistUrl by remember { mutableStateOf<String?>(null) }    // Patch 66: playlist screen
+    var clipUrl by remember { mutableStateOf<String?>(null) }
+    var address by remember { mutableStateOf("") }      // Patch 43: the pasted link shown in the Home address bar
+
+    // Clipboard monitor: Android lets an app read the clipboard only while its window has focus.
+    val focused = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(focused) {
+        if (focused && ClipMonitor.enabled(ctx) && !login && !searching && browser == null && sheetUrl == null) {
+            delay(300)
+            val u = ClipMonitor.readUrl(ctx)
+            if (u != null && ClipMonitor.looksLikeVideo(u) && !ClipMonitor.isHandled(ctx, u)) clipUrl = u
+        }
+    }
+    // (the notification permission is now asked in the setup wizard)
+
+    // Sign-in runs in its own screen (WebLoginActivity), like YTDLnis' WebViewActivity
+    val loginLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val ok = r.resultCode == android.app.Activity.RESULT_OK
+        Cookies.refresh(ctx)
+        if (ok && loginReopen) sheetUrl = loginUrl
+        loginReopen = false
+    }
+    LaunchedEffect(login) {
+        if (login) {
+            login = false
+            loginLauncher.launch(Intent(ctx, WebLoginActivity::class.java).putExtra("url", loginUrl))
+        }
+    }
+
+    if (browser != null) {
+        BrowserScreen(browser!!, onClose = { browser = null }, onDownload = { sheetUrl = it })
+    } else if (searching) {
+        SearchScreen(onClose = { searching = false },
+            onOpen = { browser = it },
+            onUrl = { clipUrl = null; sheetUrl = it })
+    } else {
+        Scaffold(bottomBar = {
+            if (!DownloadSelection.active) NavigationBar {
+                NavigationBarItem(selected = tab == 0, onClick = { tab = 0 },
+                    icon = { Icon(if (tab == 0) Icons.Filled.Home else Icons.Outlined.Home, contentDescription = null) },
+                    alwaysShowLabel = Prefs.labelMode == "always",
+                    label = if (Prefs.labelMode == "never") null else ({ Text("Home", fontWeight = if (tab == 0) FontWeight.Bold else FontWeight.Normal) }))
+                NavigationBarItem(selected = tab == 1, onClick = { tab = 1 },
+                    icon = { Icon(if (tab == 1) AppIcons.DownloadFilled else AppIcons.DownloadOutlined, contentDescription = null) },
+                    alwaysShowLabel = Prefs.labelMode == "always",
+                    label = if (Prefs.labelMode == "never") null else ({ Text("Downloads", fontWeight = if (tab == 1) FontWeight.Bold else FontWeight.Normal) }))
+                NavigationBarItem(selected = tab == 2, onClick = { tab = 2 },
+                    icon = { Icon(if (tab == 2) Icons.Filled.Settings else Icons.Outlined.Settings, contentDescription = null) },
+                    alwaysShowLabel = Prefs.labelMode == "always",
+                    label = if (Prefs.labelMode == "never") null else ({ Text("Settings", fontWeight = if (tab == 2) FontWeight.Bold else FontWeight.Normal) }))
+            }
+        }) { pad ->
+            Box(Modifier.padding(pad).fillMaxSize()) {
+                if (tab == 0) HomeScreen(
+                    onOpen = { browser = it },
+                    onUrl = { clipUrl = null; sheetUrl = it },
+                    onSearch = { searching = true },
+                    address = address, onAddress = { address = it },
+                    clipUrl = clipUrl?.takeIf { !ClipMonitor.isHandled(ctx, it) },
+                    onClipShown = { clipUrl?.let { u -> ClipMonitor.markHandled(ctx, u) }; clipUrl = null })
+                else if (tab == 1) DownloadsScreen(onSignIn = { loginUrl = it; loginReopen = false; login = true }, onRedownload = { sheetUrl = it })
+                else SettingsScreen(onSignIn = { loginUrl = it; loginReopen = false; login = true })
+            }
+        }
+    }
+
+    playlistUrl?.let { pu ->
+        PlaylistScreen(pu, onClose = { playlistUrl = null },
+            onSignIn = { playlistUrl = null; loginUrl = pu; loginReopen = true; login = true },
+            onStart = { list, opt ->
+                // the first video of the list ends up at the top of the Downloading list
+                list.reversed().forEach { e -> Downloads.start(ctx, e.url, opt, null, false, null, null, e.title, e.thumb) }
+                playlistUrl = null; browser = null; tab = 1; address = ""
+                Toast.makeText(ctx, "${list.size} downloads added", Toast.LENGTH_SHORT).show()
+            })
+    }
+    sheetUrl?.let { u ->
+        if (PlaylistLinks.isPurePlaylist(u)) {
+            // a link that is only a playlist opens the playlist screen instead of the format sheet
+            LaunchedEffect(u) { sheetUrl = null; playlistUrl = u }
+        } else FormatSheet(u,
+            onDismiss = { sheetUrl = null },
+            onSignIn = { sheetUrl = null; loginUrl = u; loginReopen = true; login = true },
+            onPlaylist = { sheetUrl = null; playlistUrl = it },
+            onStart = { o, client, name, adj ->
+                ClipMonitor.markHandled(ctx, u); Downloads.start(ctx, u, o, client, false, name, adj); sheetUrl = null; browser = null; tab = 1; address = ""
+            })
+    }
+}
+
+@Composable
+fun HomeScreen(onOpen: (String) -> Unit, onUrl: (String) -> Unit, onSearch: () -> Unit,
+               address: String, onAddress: (String) -> Unit, clipUrl: String?, onClipShown: () -> Unit) {
+    val ctx = LocalContext.current
+    // YTDLnis-style: when a video link was copied, the paste button opens up to "Link you copied", then shrinks back to the icon.
+    var pasteExpanded by remember { mutableStateOf(false) }
+    LaunchedEffect(clipUrl) {
+        if (clipUrl == null) pasteExpanded = false
+        else { pasteExpanded = true; delay(4000); pasteExpanded = false; onClipShown() }
+    }
+    var menu by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text(buildAnnotatedString {
+                withStyle(SpanStyle(color = Color(0xFFEF5350), fontWeight = FontWeight.ExtraBold, fontSize = 24.sp)) {
+                    append("YawStar")
+                }
+                withStyle(SpanStyle(fontWeight = FontWeight.Normal, fontSize = 18.sp)) {
+                    append(" U-Tube Downloader")
+                }
+            }, modifier = Modifier.padding(top = 8.dp, bottom = 14.dp))   // Patch 24: more room under the title, like YTDLnis
+
+            // YTDLnis-style search bar (Patch 27): tapping it opens the search page with history and "Link you copied"
+            Row(Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(28.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest).clickable { onSearch() }
+                .padding(start = 16.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Search, contentDescription = "Search", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(16.dp))
+                if (address.isEmpty()) Text("Search or insert URL", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 16.sp, modifier = Modifier.weight(1f))
+                else {
+                    // Patch 43: the pasted link is shown here (and fetched), with a clear button
+                    Text(address, color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    IconButton(onClick = { onAddress("") }) {
+                        Icon(Icons.Filled.Close, contentDescription = "Clear", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "Menu") }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text("Paste & fetch") }, onClick = {
+                            menu = false
+                            val u = ClipMonitor.readUrl(ctx)
+                            if (u != null) { ClipMonitor.markHandled(ctx, u); Prefs.addHistory(ctx, u); onAddress(u); onUrl(u) }
+                            else Toast.makeText(ctx, "No link in clipboard", Toast.LENGTH_SHORT).show()
+                        })
+                        DropdownMenuItem(text = { Text("Clear search history") }, onClick = {
+                            menu = false; Prefs.clearHistory(ctx)
+                            Toast.makeText(ctx, "Search history cleared", Toast.LENGTH_SHORT).show()
+                        })
+                        DropdownMenuItem(text = { Text("Copy URLs") }, onClick = {
+                            menu = false
+                            val urls = Prefs.history(ctx).mapNotNull { Regex("https?://\\S+").find(it)?.value }
+                            if (urls.isEmpty()) Toast.makeText(ctx, "No URLs in history", Toast.LENGTH_SHORT).show()
+                            else {
+                                val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                cm.setPrimaryClip(android.content.ClipData.newPlainText("URLs", urls.joinToString("\n")))
+                                Toast.makeText(ctx, "${urls.size} URL(s) copied", Toast.LENGTH_SHORT).show()
+                            }
+                        })
+                    }
+                }
+            }
+
+            LazyVerticalGrid(GridCells.Fixed(4), verticalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(sites) { s ->
+                    Column(Modifier.clickable { onOpen(s.url) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                        Image(painterResource(s.logo), contentDescription = s.name,
+                            modifier = Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)),
+                            contentScale = ContentScale.Fit)
+                        Spacer(Modifier.height(6.dp))
+                        Text(s.name, fontSize = 12.sp, maxLines = 1)
+                    }
+                }
+            }
+        }
+        // Paste button (bottom right): takes the copied link and fetches it straight away
+        ExtendedFloatingActionButton(
+            onClick = {
+                val u = ClipMonitor.readUrl(ctx)
+                if (u != null) { ClipMonitor.markHandled(ctx, u); Prefs.addHistory(ctx, u); onAddress(u); onUrl(u) }
+                else Toast.makeText(ctx, "No link in clipboard", Toast.LENGTH_SHORT).show()
+            },
+            expanded = pasteExpanded,
+            icon = { Icon(AppIcons.Paste, contentDescription = "Paste link") },
+            text = { Text("Link you copied") },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp))
+    }
+}
+
+@Composable
+fun BrowserScreen(start: String, onClose: () -> Unit, onDownload: (String) -> Unit) {
+    val ctx = LocalContext.current
+    var current by remember { mutableStateOf(start) }
+    var wv by remember { mutableStateOf<WebView?>(null) }
+    BackHandler { if (wv?.canGoBack() == true) wv?.goBack() else onClose() }
+    Box(Modifier.fillMaxSize().statusBarsPadding()) {
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onClose) { Text("✕") }
+                Text(current, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp,
+                    modifier = Modifier.weight(1f))
+                TextButton(onClick = {
+                    val n = Cookies.exportForUrl(ctx, current)
+                    Toast.makeText(ctx, if (n > 0) "Saved $n cookies" else "No cookies found - sign in first",
+                        Toast.LENGTH_LONG).show()
+                }) { Text("🍪 Use login") }
+            }
+            AndroidView(modifier = Modifier.weight(1f).fillMaxWidth(), factory = { c ->
+                WebView(c).apply {
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.databaseEnabled = true
+                    settings.javaScriptCanOpenWindowsAutomatically = true
+                    settings.mediaPlaybackRequiresUserGesture = false
+                    settings.useWideViewPort = true
+                    settings.loadWithOverviewMode = true
+                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                    // Google blocks sign-in inside "wv" WebViews; present as a normal mobile browser.
+                    settings.userAgentString = chromeMobileUa(settings.userAgentString)
+                    // Facebook / TikTok need cookies (also third-party ones) to load; otherwise they stay blank.
+                    val thisWebView = this
+                    CookieManager.getInstance().setAcceptCookie(true)
+                    CookieManager.getInstance().setAcceptThirdPartyCookies(thisWebView, true)
+                    webChromeClient = WebChromeClient()
+                    webViewClient = object : WebViewClient() {
+                        override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                            url?.let { current = it }
+                        }
+                        override fun onPageFinished(view: WebView?, url: String?) {
+                            CookieManager.getInstance().flush()
+                        }
+                        // Sites like TikTok / Facebook try to open their own app (snssdk1180://, fb://, intent://...).
+                        // A WebView can't open those and shows "ERR_UNKNOWN_URL_SCHEME", so stay in the page instead.
+                        override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                            val url = request?.url?.toString() ?: return false
+                            return blockAppLink(view, url)
+                        }
+                    }
+                    loadUrl(start); wv = this
+                }
+            })
+        }
+        // Patch 65: the Download button appears only on a page that has something to download (not on youtube.com's home page)
+        if (ClipMonitor.isDownloadPage(current))
+            ExtendedFloatingActionButton(
+                onClick = { onDownload(current) },
+                icon = { Icon(AppIcons.DownloadFilled, contentDescription = null, modifier = Modifier.size(24.dp)) },
+                text = { Text("Download", fontSize = 16.sp, fontWeight = FontWeight.Medium) },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp))
+    }
+}
+
+/**
+ * Returns true when [url] is an "open the app" link (snssdk1180://, fb://, intent://, market:// ...) that the
+ * in-app browser must not load. For intent:// links the web fallback address is opened instead when there is one.
+ */
+internal fun blockAppLink(view: WebView?, url: String): Boolean {
+    val scheme = Uri.parse(url).scheme?.lowercase() ?: return false
+    if (scheme in setOf("http", "https", "about", "data", "blob", "javascript")) return false
+    AppLog.add("BROWSER", "blocked app link: " + url.take(120))
+    if (scheme == "intent") {
+        try {
+            val i = Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
+            val fallback = i.getStringExtra("browser_fallback_url")
+            val data = i.data?.toString()
+            when {
+                fallback != null && (fallback.startsWith("http://") || fallback.startsWith("https://")) -> view?.loadUrl(fallback)
+                data != null && (data.startsWith("http://") || data.startsWith("https://")) -> view?.loadUrl(data)
+            }
+        } catch (_: Exception) { }
+    }
+    return true
+}
