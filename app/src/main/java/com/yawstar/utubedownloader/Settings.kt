@@ -682,9 +682,13 @@ private fun DownloadsPage(onBack: () -> Unit) {
             confirmButton = {
                 TextButton(onClick = {
                     Prefs.resetDownloads(ctx)
-                    quick = false; dup = "off"; dMin = 0; dMax = 0; metered = true; wifi = false; conv = false; ipv4 = false; cookies = true
-                    proxy = ""; ptype = "auto"; rtype = false; frags = 1; conc = 2; rate = ""; buf = ""; tout = ""; retries = ""; fretries = ""
-                    sched = false; sStart = 0; sEnd = 0; dlg = null
+                    // Patch 70: show what is really stored now (the defaults changed in Patch 56; a typed-in copy of them went out of date)
+                    quick = Prefs.quickDownload(ctx); dup = Prefs.dupMode(ctx); dMin = Prefs.delayMin(ctx); dMax = Prefs.delayMax(ctx)
+                    metered = Prefs.meteredOk(ctx); wifi = Prefs.wifiOnly(ctx); conv = Prefs.convertH264(ctx); ipv4 = Prefs.forceIpv4(ctx)
+                    cookies = Prefs.useCookies(ctx); proxy = Prefs.proxy(ctx); ptype = Prefs.prefType(ctx); rtype = Prefs.rememberType(ctx)
+                    frags = Prefs.fragments(ctx); conc = Prefs.concurrent(ctx); rate = Prefs.limitRate(ctx); buf = Prefs.bufferSize(ctx)
+                    tout = Prefs.socketTimeout(ctx); retries = Prefs.retries(ctx); fretries = Prefs.fragRetries(ctx)
+                    sched = Prefs.scheduleOn(ctx); sStart = Prefs.schedStart(ctx); sEnd = Prefs.schedEnd(ctx); dlg = null
                     toast("Download settings reset")
                 }) { Text("Reset") }
             },
@@ -784,9 +788,13 @@ private fun ProcessingPage(onBack: () -> Unit) {
             confirmButton = {
                 TextButton(onClick = {
                     Prefs.resetProcessing(ctx)
-                    useSb = true; sbMask = 0; sbUrl = ""; mtime = false; desc = false; extra = true; keyframes = false; meta = false
-                    bitrate = ""; thumbA = false; crop = true; embedSubs = false; writeSubs = false; autoSubs = false; noKeep = true
-                    subLangs = "en.*"; subFmt = ""; saveThumb = false; thumbV = false; thumbFmt = "jpg"; chapters = false
+                    // Patch 70: show what is really stored now (Embed metadata / Embed subtitles / Chapters are on by default since Patch 56)
+                    useSb = Prefs.useSponsorBlock(ctx); sbMask = Prefs.sbMask(ctx); sbUrl = Prefs.sbUrl(ctx); mtime = Prefs.mtime(ctx)
+                    desc = Prefs.writeDescription(ctx); extra = Prefs.useExtraCommands(ctx); keyframes = Prefs.forceKeyframes(ctx); meta = Prefs.embedMetadata(ctx)
+                    bitrate = Prefs.audioBitrate(ctx); thumbA = Prefs.embedThumbAudio(ctx); crop = Prefs.cropThumb(ctx)
+                    embedSubs = Prefs.embedSubs(ctx); writeSubs = Prefs.writeSubs(ctx); autoSubs = Prefs.writeAutoSubs(ctx); noKeep = Prefs.noKeepSubs(ctx)
+                    subLangs = Prefs.subLangs(ctx); subFmt = Prefs.subFormat(ctx); saveThumb = Prefs.saveThumbnail(ctx)
+                    thumbV = Prefs.embedThumbVideo(ctx); thumbFmt = Prefs.thumbFormat(ctx); chapters = Prefs.addChapters(ctx)
                     dlg = null
                     Toast.makeText(ctx, "Processing settings reset", Toast.LENGTH_SHORT).show()
                 }) { Text("Reset") }
@@ -843,7 +851,7 @@ private fun UpdatingPage(onBack: () -> Unit) {
             check, Icons.Filled.Search) { check = it; AppPrefs.setCheckUpdates(ctx, it) }
         PrefRow("Reset", "Reset all preferences in this screen", Icons.Outlined.Refresh, onClick = {
             AppPrefs.resetUpdateSettings(ctx)
-            check = true; auto = true; channel = "nightly"; fork = ""
+            check = AppPrefs.checkUpdates(ctx); auto = AppPrefs.autoUpdate(ctx); channel = AppPrefs.channel(ctx); fork = AppPrefs.fork(ctx)   // Patch 70: channel is Stable after a reset
             Toast.makeText(ctx, "Updating settings reset", Toast.LENGTH_SHORT).show()
         })
     }

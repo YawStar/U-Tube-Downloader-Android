@@ -25,7 +25,16 @@ android {
         targetSdk = 34
         versionCode = appVersionCode
         versionName = appVersionName
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+    }
+    // Patch 71: one APK for every CPU type + a universal APK that has them all.
+    // (The old ndk { abiFilters } line had to go: Gradle refuses abiFilters together with splits.)
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+            isUniversalApk = true
+        }
     }
     buildTypes { release { isMinifyEnabled = false } }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }

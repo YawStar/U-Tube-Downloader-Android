@@ -232,7 +232,7 @@ private fun ActiveRow(d: DlItem, onSignIn: (String?) -> Unit) {
                     if (d.failed && listOf("signed in", "authentication", "log in", "login").any { d.status.contains(it, true) })
                         TextButton(onClick = { onSignIn(d.url) }) { Text("Sign in") }
                     if ((d.failed || d.cancelled) && !d.isConvert) TextButton(onClick = {
-                        Downloads.items.remove(d); Downloads.start(ctx, d.url, d.option, d.client, false, null, d.adjust)
+                        Downloads.items.remove(d); Downloads.start(ctx, d.url, d.option, d.client, false, d.customName, d.adjust, d.title, d.thumb, true)
                     }) { Text("Retry") }
                     TextButton(onClick = { Downloads.items.remove(d) }) { Text("Remove") }
                 }

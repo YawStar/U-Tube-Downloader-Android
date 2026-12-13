@@ -73,6 +73,7 @@ data class DlAdjust(
 
 class DlItem(val url: String, val option: FormatOption, val client: String?) {
     var adjust: DlAdjust? = null         // Patch 61: kept for Retry
+    var customName: String? = null       // Patch 70: the name typed with the pencil, kept for Retry
     val id: String = UUID.randomUUID().toString()
     var title by mutableStateOf(url)
     var progress by mutableFloatStateOf(0f)
@@ -212,13 +213,44 @@ object Downloads {
             "not available", "no downloadable", "reloaded", "no video formats").any { m.contains(it, true) }
     }
 
-    private fun applyClient(app: Context, cmd: Cmd, client: String?) {
+    private val cookieLock = Any()
+
+    /**
+     * Patch 70: yt-dlp writes the cookie jar back to the file it was given when it ends. Two runs at the same time (a link check
+     * and a download, or two downloads) would overwrite each other, so every run works on its own copy of cookies.txt. When the run
+     * ends, the copy replaces cookies.txt only if cookies.txt has not been changed meanwhile (a sign-in, an import or another run).
+     */
+    private class CookieRun(private val orig: File, private val copy: File, private val stamp: Long) {
+        fun finish() {
+            try {
+                synchronized(cookieLock) {
+                    if (copy.exists() && copy.length() > 0 && orig.lastModified() == stamp) {
+                        val t = File(orig.parentFile, orig.name + ".tmp")
+                        copy.copyTo(t, overwrite = true)
+                        if (!t.renameTo(orig)) { copy.copyTo(orig, overwrite = true); t.delete() }
+                    }
+                }
+            } catch (_: Exception) { }
+            try { copy.delete() } catch (_: Exception) { }
+        }
+    }
+
+    private fun applyClient(app: Context, cmd: Cmd, client: String?): CookieRun? {
         // Patch 67: yt-dlp's own cache (YouTube player scripts, signatures) lives in the Cache folder (Settings > Folders)
         try { cmd.o("--cache-dir", ytdlpCacheDir(app).absolutePath) } catch (_: Exception) { }
         if (client != null) cmd.o("--extractor-args", "youtube:player_client=$client")
         val ck = Cookies.file(app)
-        if (Prefs.useCookies(app) && (client == null || client == "tv" || client == "web_embedded") && ck.exists())
+        if (!(Prefs.useCookies(app) && (client == null || client == "tv" || client == "web_embedded") && ck.exists())) return null
+        return try {
+            val copy = File(app.cacheDir, "cookies-" + UUID.randomUUID() + ".txt")
+            val stamp = ck.lastModified()
+            ck.copyTo(copy, overwrite = true)
+            cmd.o("--cookies", copy.absolutePath, show = "<cookies.txt>")
+            CookieRun(ck, copy, stamp)
+        } catch (_: Exception) {
             cmd.o("--cookies", ck.absolutePath, show = "<cookies.txt>")
+            null
+        }
     }
 
     suspend fun fetchInfo(ctx: Context, url: String): InfoResult = withContext(Dispatchers.IO) {
@@ -227,12 +259,13 @@ object Downloads {
         engineLock.withLock { }
         var last: Exception? = null
         for (client in attemptsFor(url)) {
+            var cookieRun: CookieRun? = null
             try {
                 val ru = Prefs.cleanUrl(app, url); val cmd = Cmd(YoutubeDLRequest(ru), ru)
                 cmd.o("-J"); cmd.o("--no-playlist"); cmd.o("--ignore-no-formats-error")
                 cmd.o("--socket-timeout", "10")   // warnings stay on: they say if the JavaScript runtime is missing
                 cmd.o("--retries", "1"); cmd.o("--extractor-retries", "1")
-                applyClient(app, cmd, client)
+                cookieRun = applyClient(app, cmd, client)
                 applyExtra(app, cmd)
                 AppLog.add("FETCH", cmd.toString())
                 val resp = YoutubeDL.getInstance().execute(cmd.req)
@@ -251,6 +284,8 @@ object Downloads {
                 AppLog.add("FETCH", "FAIL client=${client ?: "default"}: " +
                     (m.lines().lastOrNull { it.trim().startsWith("ERROR") } ?: m.take(300)).take(300))
                 if (!isRetriable(e)) throw e
+            } finally {
+                cookieRun?.finish()
             }
         }
         throw last ?: Exception("No downloadable formats found")
@@ -263,10 +298,10 @@ object Downloads {
         val ru = url.trim(); val cmd = Cmd(YoutubeDLRequest(ru), ru)
         cmd.o("-J"); cmd.o("--flat-playlist"); cmd.o("--yes-playlist"); cmd.o("--playlist-end", "300")
         cmd.o("--socket-timeout", "15"); cmd.o("--retries", "1"); cmd.o("--extractor-retries", "1")
-        applyClient(app, cmd, null)
+        val cookieRun = applyClient(app, cmd, null)
         applyExtra(app, cmd)
         AppLog.add("PLAYLIST", cmd.toString())
-        val resp = YoutubeDL.getInstance().execute(cmd.req)
+        val resp = try { YoutubeDL.getInstance().execute(cmd.req) } finally { cookieRun?.finish() }
         val json = JSONObject(resp.out)
         val arr = json.optJSONArray("entries") ?: throw Exception("ERROR: this link is not a playlist")
         val yt = isYoutube(url)
@@ -490,11 +525,12 @@ object Downloads {
     // ---------- download ----------
 
     fun start(ctx: Context, url: String, opt: FormatOption, client: String?, retried: Boolean = false, customName: String? = null,
-              adjust: DlAdjust? = null, presetTitle: String? = null, presetThumb: String? = null) {
+              adjust: DlAdjust? = null, presetTitle: String? = null, presetThumb: String? = null, force: Boolean = false) {
         val app = ctx.applicationContext
         val item = DlItem(url, opt, client)
         item.thumb = cache[url]?.second?.thumbnail ?: presetThumb
         item.adjust = adjust
+        item.customName = customName?.takeIf { it.isNotBlank() }
         // Patch 60: the Downloading card shows the title the format sheet already fetched (not "Getting video info...")
         (cache[url]?.second?.title?.takeIf { it.isNotBlank() } ?: presetTitle?.takeIf { it.isNotBlank() })?.let { item.title = it }
         if (!customName.isNullOrBlank()) item.title = customName
@@ -508,8 +544,9 @@ object Downloads {
         scope.launch {
             val tmp = File(Prefs.cacheRoot(app), "dl/${item.id}").apply { mkdirs() }
             var slot = false
+            var cookieRun: CookieRun? = null
             try {
-                if (!retried) duplicateOf(app, url, opt)?.let {
+                if (!retried && !force) duplicateOf(app, url, opt)?.let {   // Patch 70: Retry (force) downloads it anyway
                     item.failed = true
                     item.status = "Skipped: already downloaded as \"$it\" (Settings > Downloads > Prevent duplicate downloads)"
                     return@launch
@@ -523,7 +560,7 @@ object Downloads {
                 val tpl = customName?.takeIf { it.isNotBlank() }?.replace("%", "%%") ?: Prefs.template(app, opt.audio)
                 cmd.o("-o", tmp.absolutePath + "/" + tpl + ".%(ext)s")        // Patch 67: the Log shows the real path
                 cmd.o("--no-playlist")
-                applyClient(app, cmd, client)
+                cookieRun = applyClient(app, cmd, client)
                 Prefs.limitRate(app).takeIf { it.isNotBlank() }?.let { cmd.o("--limit-rate", it) }
                 if (adjust?.metadata ?: Prefs.embedMetadata(app)) cmd.o("--embed-metadata")
                 if (!opt.audio && adjust?.split == true) {      // Patch 62: Split by chapters (the chapter files are saved after the video)
@@ -624,6 +661,7 @@ object Downloads {
                     AppLog.add("DOWNLOAD", "FAIL: " + (e.message ?: "").lines().lastOrNull { it.isNotBlank() }?.take(300))
                 }
             } finally {
+                cookieRun?.finish()
                 if (slot) { activeCount.decrementAndGet(); lastEnd = System.currentTimeMillis() }
                 tmp.deleteRecursively()
                 item.running = false
@@ -1066,12 +1104,25 @@ object Downloads {
      * Re-encodes [inp] to H.264 + AAC in an .mp4 ([out]). Progress and a Cancel button go through [item].
      * Returns null on success, otherwise a short error text.
      */
+    private const val NO_SUBS = "no-subtitles-retry"
+
+    /** Patch 70: the embedded subtitles survive the conversion; if ffmpeg cannot copy them it converts again without them. */
     private fun encodeH264(app: Context, inp: File, out: File, durationMs: Long, item: DlItem, label: String): String? {
+        val r = encodeH264Once(app, inp, out, durationMs, item, label, true)
+        if (r != NO_SUBS) return r
+        try { out.delete() } catch (_: Exception) { }
+        return encodeH264Once(app, inp, out, durationMs, item, label, false)
+    }
+
+    private fun encodeH264Once(app: Context, inp: File, out: File, durationMs: Long, item: DlItem, label: String, keepSubs: Boolean): String? {
         val enc = try { h264Encoder(app) } catch (e: Exception) { return e.message ?: "ffmpeg error" }
         val video = if (enc == "libx264") listOf("-c:v", "libx264", "-preset", "veryfast", "-crf", "23")
                     else listOf("-c:v", enc, "-b:v", "3M")
-        val args = listOf("-y", "-nostdin", "-i", inp.absolutePath, "-map", "0:v:0", "-map", "0:a:0?") + video +
-            listOf("-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out.absolutePath)
+        val args = listOf("-y", "-nostdin", "-i", inp.absolutePath, "-map", "0:v:0", "-map", "0:a:0?") +
+            (if (keepSubs) listOf("-map", "0:s?") else emptyList()) + video +
+            listOf("-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k") +
+            (if (keepSubs) listOf("-c:s", "mov_text") else emptyList()) +
+            listOf("-movflags", "+faststart", out.absolutePath)
         AppLog.add("CONVERT", "ffmpeg " + args.joinToString(" ") { if (it.startsWith("/")) "<file>" else it })
         val tail = ArrayDeque<String>()
         val code = try {
@@ -1092,6 +1143,10 @@ object Downloads {
         if (code != 0 || !out.exists() || out.length() == 0L) {
             val all = tail.joinToString("\n")
             AppLog.add("CONVERT", "ffmpeg failed (code $code):\n$all")
+            if (keepSubs && (all.contains("subtitle", true) || all.contains("mov_text", true))) {
+                AppLog.add("CONVERT", "the subtitles could not be copied - converting again without them")
+                return NO_SUBS
+            }
             return linkError(all) ?: when {
                 all.contains("Unknown encoder", true) -> "this app's ffmpeg has no H.264 encoder (libx264)"
                 all.contains("av1", true) && (all.contains("hardware accelerated", true) || all.contains("Failed to get pixel format", true) ||
