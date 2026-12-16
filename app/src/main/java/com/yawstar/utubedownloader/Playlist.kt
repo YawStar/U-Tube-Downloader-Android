@@ -52,6 +52,11 @@ object PlaylistLinks {
         val u = Uri.parse(url.trim()); youtube(u) && !u.getQueryParameter("list").isNullOrEmpty()
     } catch (_: Exception) { false }
 
+    /** Patch 84: true when the playlist screen should open for this link: a playlist-only link, or (Settings > Downloads >
+     *  "Use item URL instead of playlist URL" is Off) a video link that also carries a playlist. */
+    fun opensPlaylist(ctx: android.content.Context, url: String): Boolean =
+        isPurePlaylist(url) || (hasList(url) && !Prefs.useItemUrl(ctx))
+
     /** A link that is only a playlist (youtube.com/playlist?list=...): there is no single video to download. */
     fun isPurePlaylist(url: String): Boolean = try {
         val u = Uri.parse(url.trim())

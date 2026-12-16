@@ -16,6 +16,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -23,7 +26,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
@@ -135,7 +140,7 @@ private fun launchFirst(ctx: Context, intents: List<Intent>) {
     for (i in intents) {
         try { ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return } catch (_: Exception) {}
     }
-    Toast.makeText(ctx, "Could not open the settings page", Toast.LENGTH_SHORT).show()
+    Lang.toast(ctx, "Could not open the settings page", Toast.LENGTH_SHORT).show()
 }
 
 /** Standard Android "run in background" dialog; falls back to the battery list and the app info page. */
@@ -174,6 +179,7 @@ private fun SwitchRow(title: String, text: String, checked: Boolean, onChange: (
 }
 
 /** Update settings: used by the wizard and by the Updates card in Settings. Every change is saved straight away and really used. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UpdateOptions() {
     val ctx = LocalContext.current
@@ -190,17 +196,12 @@ fun UpdateOptions() {
             auto) { auto = it; AppPrefs.setAutoUpdate(ctx, it) }
 
         Text("Update channel", fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("stable" to "Stable", "nightly" to "Nightly", "master" to "Master").forEach { (key, label) ->
-                val pick = { channel = key; AppPrefs.setChannel(ctx, key) }
-                if (channel == key) FilledTonalButton(onClick = pick, modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 4.dp),
-                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer)) {
-                    Text(label, color = MaterialTheme.colorScheme.onSecondaryContainer, fontWeight = FontWeight.SemiBold)
-                }
-                else OutlinedButton(onClick = pick, modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 4.dp)) { Text(label) }
+        // same look as Settings > Updating: one segmented bar (Patch 98)
+        val channels = listOf("stable" to "Stable", "nightly" to "Nightly", "master" to "Master")
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            channels.forEachIndexed { i, (key, label) ->
+                SegmentedButton(selected = channel == key, shape = SegmentedButtonDefaults.itemShape(i, channels.size), icon = {},
+                    onClick = { channel = key; AppPrefs.setChannel(ctx, key) }) { Text(label) }
             }
         }
         Text(when (channel) {
@@ -237,7 +238,7 @@ fun UpdateOptions() {
                     val v = t.trim().removePrefix("https://github.com/").trim('/')
                     val ok = v.isEmpty() || Regex("[\\w.-]+/[\\w.-]+").matches(v)
                     if (ok) { fork = v; AppPrefs.setFork(ctx, v); forkDialog = false }
-                    else Toast.makeText(ctx, "Use the form owner/repo", Toast.LENGTH_SHORT).show()
+                    else Lang.toast(ctx, "Use the form owner/repo", Toast.LENGTH_SHORT).show()
                 }) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { forkDialog = false }) { Text("Cancel") } })
@@ -300,6 +301,36 @@ private val guide = listOf(
 
 private const val LAST_PAGE = 3
 
+/** Patch 88: "Select your language" bottom sheet (a list with a check box at the end of each language), like the language list of Facebook. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LanguageSheet(onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
+            IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, contentDescription = "Close") }
+            Text("Select your language", fontSize = 24.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(vertical = 12.dp))
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(20.dp))) {
+                Lang.languages.forEachIndexed { i, (code, name) ->
+                    if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    val on = Lang.code == code
+                    Row(Modifier.fillMaxWidth().clickable { Lang.set(ctx, code); onDismiss() }.padding(horizontal = 18.dp, vertical = 18.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(name, fontSize = 17.sp, modifier = Modifier.weight(1f))
+                        Box(Modifier.size(24.dp).clip(RoundedCornerShape(5.dp))
+                            .then(if (on) Modifier.background(MaterialTheme.colorScheme.primary)
+                                  else Modifier.border(BorderStroke(2.dp, MaterialTheme.colorScheme.outline), RoundedCornerShape(5.dp))),
+                            contentAlignment = Alignment.Center) {
+                            if (on) Icon(Icons.Filled.Check, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onPrimary)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun SetupWizard(onFinished: () -> Unit) {
     val ctx = LocalContext.current
@@ -332,21 +363,34 @@ fun SetupWizard(onFinished: () -> Unit) {
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             Crossfade(targetState = page, label = "setup") { p ->
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 28.dp, vertical = 24.dp),
+                val pageScroll = rememberScrollState()
+                Column(Modifier.fillMaxSize().then(if (p == 0) Modifier else Modifier.verticalScroll(pageScroll)).padding(horizontal = 28.dp, vertical = 24.dp),
                     verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                     when (p) {
                         0 -> {
-                            Logo(104.dp)
-                            Spacer(Modifier.height(28.dp))
-                            Text("Welcome to YawStar U-Tube Downloader", fontSize = 24.sp, fontWeight = FontWeight.Medium,
-                                textAlign = TextAlign.Center)
-                            Spacer(Modifier.height(10.dp))
-                            Text("Download video and audio using yt-dlp. Let's get a few things set up first.",
-                                textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(Modifier.height(32.dp))
+                            // Patch 88: language picker on top (opens a list), logo + welcome in the middle, the two buttons at the bottom
+                            var langSheet by remember { mutableStateOf(false) }
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                Row(Modifier.clip(RoundedCornerShape(20.dp)).clickable { langSheet = true }.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Text(Lang.languages.first { it.first == Lang.code }.second, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Icon(Icons.Filled.ArrowDropDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                                Logo(104.dp)
+                                Spacer(Modifier.height(28.dp))
+                                Text("Welcome to YawStar U-Tube Downloader", fontSize = 24.sp, fontWeight = FontWeight.Medium,
+                                    textAlign = TextAlign.Center)
+                                Spacer(Modifier.height(10.dp))
+                                Text("Download video and audio using yt-dlp. Let's get a few things set up first.",
+                                    textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                             MainButton("Get started", { page = 1 }, Modifier.fillMaxWidth())
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(12.dp))
                             OutlinedButton(onClick = restoreBackup, modifier = Modifier.fillMaxWidth()) { Text("Restore from backup") }
+                            if (langSheet) LanguageSheet(onDismiss = { langSheet = false })
                         }
                         1 -> {
                             Icon(Icons.Filled.Info, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.primary)

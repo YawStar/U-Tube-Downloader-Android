@@ -38,16 +38,23 @@ import androidx.compose.ui.viewinterop.AndroidView
 class LoginSite(
     val name: String, val loginUrl: String, val cookieSites: List<Pair<String, String>>,
     val hosts: List<String>, val doneCookies: List<String>,
-    /** true = the page sees a normal Chrome browser (Google refuses WebViews); false = the WebView's own user agent (what YTDLnis uses; Facebook shows its simple login page only then). */
-    val chromeUa: Boolean = true
-)
+    /** true = the page sees a normal Chrome browser (Google refuses WebViews); false = the WebView's own user agent (Facebook shows its simple login page only then). */
+    val chromeUa: Boolean = true,
+    /** Patch 86: cookies that must ALL be there as well (Facebook needs "xs" next to "c_user"; yt-dlp cannot use the login without it). */
+    val mustHave: List<String> = emptyList()
+) {
+    /** true when the app can tell by the cookies that the login is finished. */
+    val canDetect: Boolean get() = doneCookies.isNotEmpty()
+    /** [names] = the names (never the values) of the cookies of this website. */
+    fun loggedIn(names: Set<String>): Boolean = (doneCookies.isEmpty() || doneCookies.any { it in names }) && mustHave.all { it in names }
+}
 
 object LoginSites {
     val youtube = LoginSite("YouTube", "https://accounts.google.com/ServiceLogin?service=youtube&continue=" + Uri.encode("https://m.youtube.com/"),
         listOf("https://www.youtube.com" to ".youtube.com", "https://www.google.com" to ".google.com"),
         listOf("youtube.com", "youtu.be"), listOf("SAPISID", "__Secure-3PSID"))
     val facebook = LoginSite("Facebook", "https://www.facebook.com/",
-        listOf("https://www.facebook.com" to ".facebook.com"), listOf("facebook.com", "fb.watch", "fb.com"), listOf("c_user"), chromeUa = false)
+        listOf("https://www.facebook.com" to ".facebook.com"), listOf("facebook.com", "fb.watch", "fb.com"), listOf("c_user"), chromeUa = false, mustHave = listOf("xs"))
     val instagram = LoginSite("Instagram", "https://www.instagram.com/accounts/login/",
         listOf("https://www.instagram.com" to ".instagram.com"), listOf("instagram.com"), listOf("sessionid"))
     val tiktok = LoginSite("TikTok", "https://www.tiktok.com/login",

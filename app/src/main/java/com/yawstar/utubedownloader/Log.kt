@@ -15,7 +15,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateListOf
@@ -58,7 +57,7 @@ fun LogScreen(onBack: (() -> Unit)? = null) {
             TextButton(onClick = {
                 val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("YawStar log", AppLog.lines.joinToString("\n")))
-                Toast.makeText(ctx, "Log copied", Toast.LENGTH_SHORT).show()
+                Lang.toast(ctx, "Log copied", Toast.LENGTH_SHORT).show()
             }) { Text("Copy all") }
             TextButton(onClick = { AppLog.clear() }) { Text("Clear") }
         }

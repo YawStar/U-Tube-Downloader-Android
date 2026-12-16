@@ -202,7 +202,7 @@ fun rememberRestoreLauncher(onRestored: () -> Unit = {}): () -> Unit {
         if (uri != null) scope.launch {
             val r = withContext(Dispatchers.IO) { Backup.restore(ctx.applicationContext, uri) }
             if (r.ok) { Backup.applyStates(ctx); Downloads.savedVersion++; onRestored() }
-            Toast.makeText(ctx, r.message, Toast.LENGTH_LONG).show()
+            Lang.toast(ctx, r.message, Toast.LENGTH_LONG).show()
         }
     }
     return { launcher.launch(arrayOf("*/*")) }

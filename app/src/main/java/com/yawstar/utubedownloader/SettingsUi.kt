@@ -15,7 +15,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Small building blocks for the YTDLnis-style Settings pages (Patch 25). */
+/** Small building blocks for the Settings pages (Patch 25). */
 
 @Composable
 fun PrefHeader(text: String) {

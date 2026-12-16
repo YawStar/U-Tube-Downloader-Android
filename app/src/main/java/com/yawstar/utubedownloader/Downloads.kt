@@ -40,14 +40,16 @@ class FormatOption(
 }
 
 class InfoResult(
-    val title: String, val duration: Int, val options: List<FormatOption>, val client: String?, val thumbnail: String?
+    val title: String, val duration: Int, val options: List<FormatOption>, val client: String?, val thumbnail: String?,
+    /** Patch 90: a file name made from the post text when the site's own title is only its name ("Facebook"); null = use the normal template. */
+    val autoName: String? = null
 ) {
     val audios: List<FormatOption> get() = options.filter { it.audio }
     /** Music choices on the first sheet (Fast + Classic MP3); the other bitrates are in "More formats". */
     val mainAudios: List<FormatOption> get() = audios.filter { it.primary }
     val videos: List<FormatOption> get() = options.filter { !it.audio }
     private val pool: List<FormatOption> get() = videos.filter { it.safe }.ifEmpty { videos }
-    /** "Fast" choice shown first (like SnapTube): best H.264 up to 480p. */
+    /** "Fast" choice shown first: best H.264 up to 480p. */
     val quick: FormatOption? get() = pool.filter { it.height <= 480 }.maxByOrNull { it.height } ?: pool.minByOrNull { it.height }
     /** "High quality" choice: closest to 720p above the quick one. */
     val high: FormatOption? get() {
@@ -69,7 +71,9 @@ data class DlAdjust(
     val embedSubs: Boolean? = null, val saveSubs: Boolean? = null, val autoSubs: Boolean? = null, val sponsor: Boolean? = null,
     val split: Boolean? = null, val sbMask: Int? = null,
     val cutStart: Double? = null, val cutEnd: Double? = null,
-    val metadata: Boolean? = null, val avc: Boolean? = null)      // Patch 64: Embed metadata / Convert to AVC after downloaded      // Patch 63: Cut = download only this part (seconds)
+    val metadata: Boolean? = null, val avc: Boolean? = null,
+    val incognito: Boolean? = null,
+    val folderBase: String? = null, val folderName: String? = null)   // Patch 87: "Save to" > Change on the download card (this download only)      // Patch 83: Incognito for this download      // Patch 64: Embed metadata / Convert to AVC after downloaded      // Patch 63: Cut = download only this part (seconds)
 
 class DlItem(val url: String, val option: FormatOption, val client: String?) {
     var adjust: DlAdjust? = null         // Patch 61: kept for Retry
@@ -83,6 +87,8 @@ class DlItem(val url: String, val option: FormatOption, val client: String?) {
     var cancelled = false
     var thumb: String? = null            // Patch 21: thumbnail link of the video (shown on the Downloading row)
     var speed by mutableStateOf("")      // Patch 21: e.g. 771.00KiB/s
+    var rawError: String = ""            // Patch 85: yt-dlp's own error line (the "Copy error" button)
+    var incognito = false                // Patch 94: shown as "Incognito download" in the notification
     var isConvert = false                // Patch 36: a "Convert to H.264" job, not a download
     var onCancel: (() -> Unit)? = null   // Patch 36: stops the ffmpeg process of a convert job
 }
@@ -116,7 +122,14 @@ object Downloads {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val engineLock = Mutex()
     private val speedRe = Regex("at\\s+(\\S+/s)")
-    private val cache = HashMap<String, Pair<Long, InfoResult>>()
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, InfoResult>>()
+    /** Patch 73: link checks that are running right now (a prefetch and the format sheet share one yt-dlp run). */
+    private val inflight = HashMap<String, Deferred<InfoResult>>()
+    /** Patch 74: the quick (android_vr) result - fewer formats than [cache], which only holds complete results. */
+    private val quickCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, InfoResult>>()
+    private fun fresh(t: Long) = System.currentTimeMillis() - t < 20 * 60 * 1000L
+    /** The best result known for a link: the complete one, else the quick one. */
+    private fun cachedInfo(url: String): InfoResult? = cache[url]?.second ?: quickCache[url]?.second
 
     /** Patch 22: follows the wizard / Settings choices (check, auto-update, channel, custom fork). */
     fun updateEngine(ctx: Context, force: Boolean = false) {
@@ -190,7 +203,7 @@ object Downloads {
                     msg = "Update failed: ${e.message?.take(80) ?: "unknown error"}"
                 }
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
-                    android.widget.Toast.makeText(app, msg, android.widget.Toast.LENGTH_LONG).show()
+                    Lang.toast(app, msg, android.widget.Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -235,10 +248,13 @@ object Downloads {
         }
     }
 
-    private fun applyClient(app: Context, cmd: Cmd, client: String?): CookieRun? {
+    private fun applyClient(app: Context, cmd: Cmd, client: String?, fast: Boolean = false): CookieRun? {
         // Patch 67: yt-dlp's own cache (YouTube player scripts, signatures) lives in the Cache folder (Settings > Folders)
         try { cmd.o("--cache-dir", ytdlpCacheDir(app).absolutePath) } catch (_: Exception) { }
-        if (client != null) cmd.o("--extractor-args", "youtube:player_client=$client")
+        val ea = ArrayList<String>()
+        if (client != null) ea.add("player_client=$client")
+        if (fast) ea.add("skip=translated_subs")      // Patch 73: the link check does not need hundreds of translated subtitle entries
+        if (ea.isNotEmpty()) cmd.o("--extractor-args", "youtube:" + ea.joinToString(";"))
         val ck = Cookies.file(app)
         if (!(Prefs.useCookies(app) && (client == null || client == "tv" || client == "web_embedded") && ck.exists())) return null
         return try {
@@ -253,35 +269,101 @@ object Downloads {
         }
     }
 
-    suspend fun fetchInfo(ctx: Context, url: String): InfoResult = withContext(Dispatchers.IO) {
+    private fun secs(since: Long) = "%.1f".format((System.currentTimeMillis() - since) / 1000.0)
+
+    private fun shared(key: String, block: suspend () -> InfoResult): Deferred<InfoResult> = synchronized(inflight) {
+        inflight[key] ?: scope.async(start = CoroutineStart.LAZY) {
+            try { block() } finally { synchronized(inflight) { inflight.remove(key) } }
+        }.also { inflight[key] = it; it.start() }
+    }
+
+    /** The complete link check (every format the default client returns). A prefetch and the format sheet share the same run. */
+    suspend fun fetchInfo(ctx: Context, url: String): InfoResult {
         val app = ctx.applicationContext
-        cache[url]?.let { (t, r) -> if (System.currentTimeMillis() - t < 20 * 60 * 1000L) return@withContext r }
+        cache[url]?.let { (t, r) -> if (fresh(t)) return r }
+        return shared(url) { doFetch(app, url, attemptsFor(url), false) }.await()
+    }
+
+    /**
+     * Patch 74: a fast first answer for YouTube links (android_vr client: no JavaScript challenge, a few seconds), or null when it
+     * cannot give one. It has fewer formats than [fetchInfo], so the format sheet shows it first and swaps in the complete list.
+     */
+    suspend fun fetchQuick(ctx: Context, url: String): InfoResult? {
+        val app = ctx.applicationContext
+        cache[url]?.let { (t, r) -> if (fresh(t)) return r }
+        quickCache[url]?.let { (t, r) -> if (fresh(t)) return r }
+        if (!isYoutube(url)) return null
+        return try { shared("$url|quick") { doFetch(app, url, listOf("android_vr"), true) }.await() }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { null }
+    }
+
+    /** Start reading a link in the background (quick answer first, then the complete list), so the format sheet is ready when opened. */
+    fun prefetch(ctx: Context, url: String) {
+        val u = url.trim()
+        if (!u.startsWith("http") || PlaylistLinks.opensPlaylist(ctx, u)) return
+        if (cache[u]?.let { fresh(it.first) } == true) return
+        synchronized(inflight) { if (inflight.containsKey(u) || inflight.containsKey("$u|quick") || inflight.size >= 2) return }
+        val app = ctx.applicationContext
+        AppLog.add("FETCH", "prefetch $u")
+        scope.launch {
+            // Patch 81: both checks run at the same time
+            val q = launch { try { fetchQuick(app, u) } catch (_: Exception) { } }
+            try { fetchInfo(app, u) } catch (_: Exception) { }
+            q.join()
+        }
+    }
+
+    private val ytIdRe = Regex("(?:[?&]v=|youtu\\.be/|/shorts/|/embed/|/live/)([A-Za-z0-9_-]{11})")
+
+    /** Patch 73: title + thumbnail of a YouTube link in a fraction of a second (oEmbed), shown while yt-dlp reads the formats. */
+    suspend fun quickPreview(url: String): Pair<String?, String?>? = withContext(Dispatchers.IO) {
+        if (!isYoutube(url)) return@withContext null
+        val id = ytIdRe.find(url)?.groupValues?.get(1) ?: return@withContext null
+        val title = try {
+            val c = java.net.URL("https://www.youtube.com/oembed?format=json&url=" +
+                Uri.encode("https://www.youtube.com/watch?v=$id")).openConnection() as java.net.HttpURLConnection
+            c.connectTimeout = 4000; c.readTimeout = 4000
+            val t = JSONObject(c.inputStream.bufferedReader().use { it.readText() }).optString("title", "")
+            c.disconnect(); t.ifBlank { null }
+        } catch (_: Exception) { null }
+        title to "https://i.ytimg.com/vi/$id/mqdefault.jpg"
+    }
+
+    private suspend fun doFetch(app: Context, url: String, clients: List<String?>, quick: Boolean): InfoResult = withContext(Dispatchers.IO) {
+        val t0 = System.currentTimeMillis()
         engineLock.withLock { }
         var last: Exception? = null
-        for (client in attemptsFor(url)) {
+        if (System.currentTimeMillis() - t0 > 1500) AppLog.add("FETCH", "waited ${secs(t0)}s for the yt-dlp engine update")
+        if (!online(app)) { AppLog.add("FETCH", "FAIL: no internet connection"); throw Exception("ERROR: no internet connection") }
+        for (client in clients) {
+            val ta = System.currentTimeMillis()
             var cookieRun: CookieRun? = null
             try {
                 val ru = Prefs.cleanUrl(app, url); val cmd = Cmd(YoutubeDLRequest(ru), ru)
                 cmd.o("-J"); cmd.o("--no-playlist"); cmd.o("--ignore-no-formats-error")
                 cmd.o("--socket-timeout", "10")   // warnings stay on: they say if the JavaScript runtime is missing
                 cmd.o("--retries", "1"); cmd.o("--extractor-retries", "1")
-                cookieRun = applyClient(app, cmd, client)
+                cookieRun = applyClient(app, cmd, client, true)
                 applyExtra(app, cmd)
                 AppLog.add("FETCH", cmd.toString())
                 val resp = YoutubeDL.getInstance().execute(cmd.req)
                 logJsWarnings(resp.err)
                 val json = JSONObject(resp.out)
                 val opts = buildOptions(json)
-                AppLog.add("FETCH", "OK client=${client ?: "default"} formats=${json.optJSONArray("formats")?.length() ?: 0} options=${opts.size}")
+                AppLog.add("FETCH", (if (quick) "OK(quick) " else "OK ") + "client=${client ?: "default"} formats=${json.optJSONArray("formats")?.length() ?: 0} options=${opts.size} " +
+                    "in ${secs(ta)}s (total ${secs(t0)}s)")
                 if (opts.isEmpty()) throw Exception("No downloadable formats found")
                 val thumb = json.optString("thumbnail", "").takeIf { it.startsWith("http") }
-                val res = InfoResult(json.optString("title", url), json.optInt("duration", 0), opts, client, thumb)
-                cache[url] = System.currentTimeMillis() to res
+                val nice = niceTitle(json, url)
+                if (nice != null) AppLog.add("FETCH", "title \"${json.optString("title", "").take(40)}\" is only the site name -> using \"${nice.take(60)}\"")
+                val res = InfoResult(capName(nice ?: json.optString("title", url)).ifBlank { url }, json.optInt("duration", 0), opts, client, thumb, nice)
+                (if (quick) quickCache else cache)[url] = System.currentTimeMillis() to res
                 return@withContext res
             } catch (e: Exception) {
                 last = e
                 val m = e.message ?: ""
-                AppLog.add("FETCH", "FAIL client=${client ?: "default"}: " +
+                AppLog.add("FETCH", "FAIL client=${client ?: "default"} after ${secs(ta)}s: " +
                     (m.lines().lastOrNull { it.trim().startsWith("ERROR") } ?: m.take(300)).take(300))
                 if (!isRetriable(e)) throw e
             } finally {
@@ -289,6 +371,51 @@ object Downloads {
             }
         }
         throw last ?: Exception("No downloadable formats found")
+    }
+
+    private val genericTitle = Regex("^(facebook|instagram|tiktok|twitter|x|video|reel|reels|watch|facebook video|instagram video|tiktok video)( video)?( #?\\d+)?$", RegexOption.IGNORE_CASE)
+    private val byTitle = Regex("^(video|reel|post) by .+", RegexOption.IGNORE_CASE)
+
+    /**
+     * Patch 90: some sites (Facebook / Instagram reels) give yt-dlp no real title, so the title is just the name of the site and the
+     * card showed "Facebook". Then the first line of the post text (description) is the name - the same thing other downloaders show.
+     * Returns null when the title is fine.
+     */
+    /**
+     * Patch 91: a name that is safe as a file name: at most 200 characters AND at most 200 bytes. Linux allows 255 BYTES per file name
+     * (yt-dlp adds ".f401.mp4.part" and more), and a Myanmar letter is 3 bytes, so 100 Myanmar letters already gave
+     * "[Errno 36] File name too long". Latin text gets the full 200 characters, Myanmar about 66.
+     */
+    fun capName(s: String, maxChars: Int = 200, maxBytes: Int = 200): String {
+        var t = s.trim()
+        if (t.length > maxChars) t = t.take(maxChars)
+        while (t.isNotEmpty() && t.toByteArray(Charsets.UTF_8).size > maxBytes) t = t.dropLast(1)
+        if (t.isNotEmpty() && Character.isHighSurrogate(t.last())) t = t.dropLast(1)
+        return t.trimEnd()
+    }
+
+    private val tplPrecision = Regex("%\\(([A-Za-z_0-9]+)\\)\\.(\\d+)s")
+
+    /** Patch 91: when the title has Myanmar (multi-byte) letters, "%(title).80s" (80 characters) becomes a byte limit (200 bytes). */
+    private fun byteSafeTemplate(tpl: String, title: String): String {
+        if (title.toByteArray(Charsets.UTF_8).size <= title.length) return tpl
+        return tplPrecision.replace(tpl) { m ->
+            val n = m.groupValues[2].toInt()
+            "%(" + m.groupValues[1] + ")." + (if (m.groupValues[1] == "title") minOf(n * 3, 200) else n) + "B"
+        }
+    }
+
+    internal fun niceTitle(json: JSONObject, url: String): String? {
+        val t = json.optString("title", "").trim()
+        val id = json.optString("id", "")
+        val generic = t.isEmpty() || t == url || t == id || genericTitle.matches(t) || byTitle.matches(t)
+        if (!generic) return null
+        val line = json.optString("description", "").lines().map { it.trim() }.firstOrNull { it.isNotEmpty() }
+            ?.replace(Regex("\\s+"), " ")?.let { capName(it) }
+        if (!line.isNullOrBlank()) return line
+        val up = json.optString("uploader", "").ifBlank { json.optString("channel", "") }.trim()
+        if (up.isNotBlank()) return if (id.isNotBlank()) "$up - $id" else up
+        return null
     }
 
     /** Patch 66: the videos of a playlist (flat list: title, link, length, thumbnail - no format check per video). */
@@ -372,7 +499,7 @@ object Downloads {
         val bestAudio = audioOnly.maxByOrNull { it.tbr }
         val videos = all.filter { it.v != "none" && it.h > 0 }
         val out = ArrayList<FormatOption>()
-        // video: one entry per resolution, ascending like SnapTube's "More formats" list
+        // video: one entry per resolution, ascending "More formats" list
         for ((h, group) in videos.groupBy { it.h }.toSortedMap()) {
             val best = group.sortedWith(compareBy<F> { rank(it) }.thenByDescending { it.tbr }).first()
             val safe = rank(best) == 0
@@ -427,6 +554,28 @@ object Downloads {
         out
     }
 
+    /** Patch 85: false when the phone has no network at all (a quick, clear answer instead of a slow yt-dlp timeout). */
+    private fun online(app: Context): Boolean = try {
+        val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    } catch (_: Exception) { true }
+
+    /** Patch 85: "Requested format is not available" - the quality that the link check listed is not offered at download time. */
+    private fun formatGone(e: Exception): Boolean = (e.message ?: "").contains("Requested format is not available", true)
+
+    /** Patch 85: a format choice that does not name one stream id: the best available at that quality (or the best of all). */
+    private fun genericOption(o: FormatOption): FormatOption {
+        val sel = if (o.audio) "ba/b"
+            else if (o.height > 0) "bv*[height<=${o.height}]+ba/b[height<=${o.height}]/bv*+ba/b" else "bv*+ba/b"
+        return FormatOption(o.title, o.audio, sel, o.size, o.desc, o.safe, o.height, o.audioFormat, o.bitrate, o.badge, o.primary)
+    }
+
+    /** The raw yt-dlp error line (what the "Copy error" button copies and the Log shows). */
+    fun rawErrorOf(e: Exception): String {
+        val msg = e.message ?: ""
+        return (msg.lines().lastOrNull { it.trim().startsWith("ERROR") } ?: msg.lines().lastOrNull { it.isNotBlank() } ?: "").take(600)
+    }
+
     /**
      * Patch 69: a short, readable reason for a failed link check / download. [url] makes the text follow the website
      * (Facebook, Instagram, TikTok, X, ... say their own name and the Sign in button opens that website's login);
@@ -441,7 +590,7 @@ object Downloads {
         val needsLogin = !err.contains("proxy", true) &&
             listOf("sign in", "not a bot", "--cookies", "logged-in", "logged in", "log in", "login", "private", "authentication")
                 .any { err.contains(it, true) }
-        val hadLogin = ctx != null && site.hosts.any { Cookies.has(ctx, it) }
+        val hadLogin = ctx != null && Cookies.signedIn(ctx, site)
         return when {
             needsLogin && yt ->
                 if (hadLogin) "YouTube still asks for a sign-in - your saved login may have expired. Tap Sign in (or Settings > Account) and log in again."
@@ -449,16 +598,45 @@ object Downloads {
             needsLogin ->
                 if (hadLogin) "${site.name} still asks for a sign-in - your saved login may have expired. Tap Sign in and log in to ${site.name} again."
                 else "${site.name} needs you signed in for this link (public posts work without it). Tap Sign in, log in to ${site.name}, then try again."
+            err.contains("no internet connection", true) ->
+                "No internet connection. Turn on Wi-Fi or mobile data, then tap Retry."
+            // the quality chosen on the card is not offered when the download starts (Patch 85: the app already tried the best available one)
+            err.contains("Requested format", true) ->
+                "The chosen quality is not offered by ${if (url == null) "the website" else site.name} right now, and the best available one failed too. Tap Retry, or pick another quality / format."
+            err.contains("http error 429", true) || err.contains("too many requests", true) || err.contains("rate-limit", true) || err.contains("rate limit", true) ->
+                "The website says there were too many requests (HTTP 429). Wait a few minutes, then tap Retry. Signing in can help."
+            err.contains("http error 404", true) || err.contains("has been removed", true) || err.contains("been deleted", true) || err.contains("does not exist", true) ||
+                err.contains("video unavailable", true) || err.contains("is not available", true) || err.contains("content isn't available", true) ->
+                "This video is unavailable - it may be removed, deleted or private. Open the link in a browser to check."
+            err.contains("country", true) || err.contains("geo", true) ->
+                "This video is blocked in your country. A VPN set to another country may help."
+            err.contains("copyright", true) ->
+                "This video is blocked by a copyright claim and cannot be downloaded."
+            err.contains("live event", true) || err.contains("premiere", true) || err.contains("is live", true) || err.contains("will begin", true) ->
+                "This is a live stream or premiere that has not ended or started yet. Try again later."
+            err.contains("no space left", true) ->
+                "The phone storage is full. Free some space, then tap Retry."
+            err.contains("unsupported url", true) ->
+                "This link is not supported. Check that it is a link to a video or post, and update the engine (Settings > Updating)."
+            err.contains("unable to extract", true) || err.contains("unable to find", true) ->
+                "yt-dlp could not read this page - the website probably changed. Update the engine (Settings > Updating), then tap Retry."
+            err.contains("http error 403", true) || err.contains("forbidden", true) ->
+                "The website refused the request (HTTP 403). Update the engine (Settings > Updating), sign in, and try again with VPN turned off (or on)."
+            err.contains("postprocessing", true) || err.contains("ffmpeg", true) ->
+                "The video was downloaded but merging / converting it failed (ffmpeg). Tap Retry, or pick another quality / format."
             err.contains("JavaScript runtime", true) ->
                 "YouTube needs a JavaScript runtime (QuickJS) to unlock the video formats. Update the app, then Home > Update engine, and retry."
-            err.contains("Requested format", true) || err.contains("No downloadable", true) ->
-                "No downloadable formats were returned. Update the engine (Home > Update engine), try again, another video, or turn off VPN."
+            err.contains("No downloadable", true) ->
+                "No downloadable formats were returned. Update the engine (Settings > Updating), try again, another video, or turn off VPN."
             err.contains("Precondition", true) ->
                 "yt-dlp is outdated. Tap Home > Update engine, wait for it to finish, then retry."
             err.contains("No video formats", true) || err.contains("No video found", true) ->
                 if (yt) "No video formats found. Turn off VPN, or sign in / the video may be private."
                 else "No video found. If the post is not public, tap Sign in (${site.name}); also open the link in a browser to check it still exists, and turn off VPN."
-            else -> err.take(200)
+            listOf("unable to download", "timed out", "timeout", "connection reset", "connection refused", "unable to resolve", "name or service not known",
+                "network is unreachable", "name resolution", "ssl", "eof occurred", "connection aborted", "remote end closed").any { err.contains(it, true) } ->
+                "Network problem: the website could not be reached or the connection dropped. Check your internet (turn VPN / proxy off if it is slow), then tap Retry."
+            else -> err.removePrefix("ERROR: ").take(240)
         }
     }
 
@@ -528,11 +706,13 @@ object Downloads {
               adjust: DlAdjust? = null, presetTitle: String? = null, presetThumb: String? = null, force: Boolean = false) {
         val app = ctx.applicationContext
         val item = DlItem(url, opt, client)
-        item.thumb = cache[url]?.second?.thumbnail ?: presetThumb
+        item.thumb = cachedInfo(url)?.thumbnail ?: presetThumb
         item.adjust = adjust
+        item.incognito = adjust?.incognito ?: Prefs.incognito(app)
+        val customName = customName?.let { capName(it) }      // Patch 91: at most 200 characters / 200 bytes
         item.customName = customName?.takeIf { it.isNotBlank() }
         // Patch 60: the Downloading card shows the title the format sheet already fetched (not "Getting video info...")
-        (cache[url]?.second?.title?.takeIf { it.isNotBlank() } ?: presetTitle?.takeIf { it.isNotBlank() })?.let { item.title = it }
+        (cachedInfo(url)?.title?.takeIf { it.isNotBlank() } ?: presetTitle?.takeIf { it.isNotBlank() })?.let { item.title = it }
         if (!customName.isNullOrBlank()) item.title = customName
         items.add(0, item)
         if (Prefs.wifiOnly(app) && !onWifi(app)) {
@@ -554,10 +734,11 @@ object Downloads {
                 awaitSlot(app, item); slot = true
                 engineLock.withLock { }
                 item.status = "Starting..."
+                if (!online(app)) throw Exception("ERROR: no internet connection")      // Patch 85
                 storageProblem(app, tmp, opt)?.let { item.failed = true; item.status = "Failed: $it"; return@launch }
                 val ru = Prefs.cleanUrl(app, url); val cmd = Cmd(YoutubeDLRequest(ru), ru)
                 // Patch 52: a name typed with the pencil of the download card replaces the filename template (% is escaped for yt-dlp)
-                val tpl = customName?.takeIf { it.isNotBlank() }?.replace("%", "%%") ?: Prefs.template(app, opt.audio)
+                val tpl = customName?.takeIf { it.isNotBlank() }?.replace("%", "%%") ?: byteSafeTemplate(Prefs.template(app, opt.audio), item.title)
                 cmd.o("-o", tmp.absolutePath + "/" + tpl + ".%(ext)s")        // Patch 67: the Log shows the real path
                 cmd.o("--no-playlist")
                 cookieRun = applyClient(app, cmd, client)
@@ -627,7 +808,7 @@ object Downloads {
                 }
                 if (!playable && !opt.audio && !retried) {
                     // the phone can't decode this video codec: automatically fetch an H.264 version instead
-                    val alt = cache[url]?.second?.videos?.filter { it.safe && it.selector != opt.selector }
+                    val alt = cachedInfo(url)?.videos?.filter { it.safe && it.selector != opt.selector }
                         ?.let { l -> l.filter { it.height <= opt.height }.maxByOrNull { it.height } ?: l.minByOrNull { it.height } }
                     if (alt != null) {
                         item.status = "Codec ($codecs) can't play on this phone → re-downloading as ${alt.title}"
@@ -635,20 +816,25 @@ object Downloads {
                         return@launch
                     }
                 }
-                val saved = saveToGallery(app, out, subdir(app, url, opt.audio))
-                AppLog.add("RESULT", "saved to Gallery: $saved")
-                if (saved) saveSidecars(app, tmp, opt.audio, subdir(app, url, opt.audio))
+                val incog = adjust?.incognito ?: Prefs.incognito(app)      // Patch 83: Incognito
+                if (incog) DlIncog.add(app, out.name)                      // hidden from the Downloaded list before the file exists
+                val saved = saveToGallery(app, out, subdir(app, url, opt.audio), adjust)
+                AppLog.add("RESULT", "saved to Gallery: $saved" + if (incog) " (incognito: not added to the Downloaded list)" else "")
+                if (saved) saveSidecars(app, tmp, opt.audio, subdir(app, url, opt.audio), adjust)
                 if (saved && !opt.audio && adjust?.split == true) {
                     val sub = subdir(app, url, false)
                     val parts = File(tmp, "chapters").listFiles()?.filter { it.isFile && it.length() > 0 }?.sortedBy { it.name } ?: emptyList()
                     var n = 0
-                    for (cf in parts) if (saveToGallery(app, cf, sub)) { n++; DlMeta.save(app, cf.name, url.trim(), cmd.toString()) }
+                    for (cf in parts) {
+                        if (incog) DlIncog.add(app, cf.name)
+                        if (saveToGallery(app, cf, sub, adjust)) { n++; if (!incog) DlMeta.save(app, cf.name, url.trim(), cmd.toString()) }
+                    }
                     AppLog.add("RESULT", "chapter files: found ${parts.size}, saved $n")
                 }
                 if (saved) saveThumb(app, item.thumb, out.name)
-                if (saved) DlMeta.save(app, out.name, url.trim(), cmd.toString())
-                if (saved) syncHistory(app)
-                if (saved) dupKeys(app, url, opt).let { Prefs.dupAdd(app, it.first, out.name); Prefs.dupAdd(app, it.second, out.name) }
+                if (saved && !incog) DlMeta.save(app, out.name, url.trim(), cmd.toString())
+                if (saved && !incog) syncHistory(app)
+                if (saved && !incog) dupKeys(app, url, opt).let { Prefs.dupAdd(app, it.first, out.name); Prefs.dupAdd(app, it.second, out.name) }
                 if (saved) {
                     item.progress = 1f
                     item.status = (if (playable) "Completed • $codecs"
@@ -657,8 +843,19 @@ object Downloads {
             } catch (e: Exception) {
                 if (item.cancelled) item.status = "Cancelled"
                 else {
+                    val raw = rawErrorOf(e)
+                    AppLog.add("DOWNLOAD", "FAIL: " + raw.take(300))
+                    val gen = genericOption(opt)
+                    if (formatGone(e) && opt.selector != gen.selector) {
+                        // Patch 85: the exact stream id from the link check is gone (sites change them between runs):
+                        // try again at once with the best available stream at the same quality
+                        AppLog.add("DOWNLOAD", "format ${opt.selector} not offered any more -> retrying with ${gen.selector}")
+                        items.remove(item)
+                        start(ctx, url, gen, client, retried, customName, adjust, item.title, item.thumb, true)
+                        return@launch
+                    }
+                    item.rawError = raw
                     item.failed = true; item.status = "Failed: " + explain(e, url, app)
-                    AppLog.add("DOWNLOAD", "FAIL: " + (e.message ?: "").lines().lastOrNull { it.isNotBlank() }?.take(300))
                 }
             } finally {
                 cookieRun?.finish()
@@ -666,6 +863,7 @@ object Downloads {
                 tmp.deleteRecursively()
                 item.running = false
                 savedVersion++
+                DlNotify.result(app, item)      // Patch 94: "Downloaded" / "Download failed" notification
             }
         }
     }
@@ -865,13 +1063,12 @@ object Downloads {
      * (the same folder as the video when the video folder is Download; Movies / Music do not accept such files).
      * Thumbnail pictures are saved in the Image folder (Download/YS-UTD/Image).
      */
-    private fun saveSidecars(app: Context, tmp: File, audio: Boolean, sub: String) {
+    private fun saveSidecars(app: Context, tmp: File, audio: Boolean, sub: String, adj: DlAdjust? = null) {
         val exts = setOf("srt", "vtt", "ass", "lrc", "ttml", "description", "jpg", "jpeg", "png", "webp")
         val files = tmp.listFiles()?.filter { it.isFile && it.extension.lowercase() in exts } ?: return
         if (files.isEmpty()) return
-        val base = if (audio) Prefs.audioBase(app) else Prefs.videoBase(app)
-        val root = if (base == "Download") (if (audio) Prefs.audioPath(app) else Prefs.videoPath(app))
-            else Prefs.relPath("Download", if (audio) Prefs.audioName(app) else Prefs.videoName(app))
+        val over = folderOverride(adj, audio)      // Patch 87: the folder chosen on the download card
+        val root = Prefs.relPath("Download", over?.second ?: if (audio) Prefs.audioName(app) else Prefs.videoName(app))
         val rel = if (sub.isEmpty()) root else "$root/$sub"
         val imageExts = setOf("jpg", "jpeg", "png", "webp")
         val r = app.contentResolver
@@ -895,14 +1092,26 @@ object Downloads {
         }
     }
 
-    private fun saveToGallery(ctx: Context, f: File, sub: String = ""): Boolean {
+    /** Patch 87: the folder chosen on the download card for this download (null = the folders of Settings > Folders). */
+    private fun folderOverride(adj: DlAdjust?, audio: Boolean): Pair<String, String>? {
+        val a = adj ?: return null
+        val b = a.folderBase ?: return null
+        val ok = if (audio) b == "Download" || b == "Music" else b == "Download" || b == "Movies" || b == "DCIM"
+        return if (ok) b to Prefs.cleanName(a.folderName ?: "") else null
+    }
+
+    /** Patch 87: the subfolder part (Settings > Folders > Save to subdirectory) that the download card shows after the folder. */
+    fun saveSubdir(app: Context, url: String, audio: Boolean): String = subdir(app, url, audio)
+
+    private fun saveToGallery(ctx: Context, f: File, sub: String = "", adj: DlAdjust? = null): Boolean {
         val mime = when (f.extension.lowercase()) {
             "mp3" -> "audio/mpeg"; "m4a" -> "audio/mp4"; "opus", "ogg" -> "audio/ogg"
             "webm" -> "video/webm"; "mkv" -> "video/x-matroska"; else -> "video/mp4"
         }
         val audio = mime.startsWith("audio")
-        val base = if (audio) Prefs.audioBase(ctx) else Prefs.videoBase(ctx)
-        val relRoot = if (audio) Prefs.audioPath(ctx) else Prefs.videoPath(ctx)
+        val over = folderOverride(adj, audio)
+        val base = over?.first ?: if (audio) Prefs.audioBase(ctx) else Prefs.videoBase(ctx)
+        val relRoot = if (over != null) Prefs.relPath(over.first, over.second) else if (audio) Prefs.audioPath(ctx) else Prefs.videoPath(ctx)
         val rel = if (sub.isEmpty()) relRoot else "$relRoot/$sub"
         val cv = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, f.name)
@@ -975,7 +1184,31 @@ object Downloads {
             q(if (audio) MediaStore.Audio.Media.EXTERNAL_CONTENT_URI else MediaStore.Video.Media.EXTERNAL_CONTENT_URI, rel, audio)
             if (k == "D") q(MediaStore.Downloads.EXTERNAL_CONTENT_URI, rel, audio)
         }
-        return res.distinctBy { it.second.uri.toString() }.sortedByDescending { it.first }.map { it.second }
+        val hidden = DlIncog.names(ctx)      // Patch 83: files downloaded in incognito mode are not listed
+        return res.distinctBy { it.second.uri.toString() }.filter { it.second.name !in hidden && fileExists(ctx, it.second.uri) }
+            .sortedByDescending { it.first }.map { it.second }
+    }
+
+    /**
+     * Patch 99: MediaStore can keep a row for a file that is gone (deleted from a file manager, from a computer, in the recovery menu,
+     * or a folder removed) until the phone scans it again. With the media permission those rows were listed as real files, although the
+     * file no longer exists. A row counts only when its file can really be opened. Names that were found are remembered for a short time
+     * so the list does not open every file again each time it is rebuilt.
+     */
+    private val okUris = HashMap<String, Long>()
+    private fun fileExists(ctx: Context, uri: Uri): Boolean {
+        val key = uri.toString(); val now = System.currentTimeMillis()
+        synchronized(okUris) {
+            okUris[key]?.let { if (now - it < 15000L) return true }
+            if (okUris.size > 4000) okUris.clear()
+        }
+        val ok = try {
+            ctx.contentResolver.openFileDescriptor(uri, "r")?.use { true } ?: false
+        } catch (e: java.io.FileNotFoundException) { false }
+        catch (e: Exception) { true }       // no right to open it (not our file): do not hide it because of that
+        if (ok) synchronized(okUris) { okUris[key] = now }
+        else AppLog.add("LIST", "ignored a MediaStore row without a file: $key")
+        return ok
     }
 
     /** Patch 56: keeps the "Downloaded" history (name, link, size, date) up to date. */
@@ -1015,7 +1248,7 @@ object Downloads {
 
     /** Renames the file shown in Gallery; the extension is kept. */
     fun rename(ctx: Context, f: SavedFile, newTitle: String): Boolean {
-        val clean = newTitle.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().take(120)
+        val clean = newTitle.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().let { capName(it, 120, 200) }
         if (clean.isEmpty()) return false
         val ext = f.name.substringAfterLast('.', "")
         val cv = ContentValues().apply {
@@ -1216,6 +1449,7 @@ object Downloads {
                 try { dir.deleteRecursively() } catch (_: Exception) {}
                 item.running = false
                 savedVersion++
+                DlNotify.result(app, item)      // Patch 94
             }
         }
     }

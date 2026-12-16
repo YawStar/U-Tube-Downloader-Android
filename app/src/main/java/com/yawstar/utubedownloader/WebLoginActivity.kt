@@ -32,7 +32,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 
 /**
- * Website sign-in in a screen of its own, built the way YTDLnis does it (WebViewActivity): ordinary Android views and a
+ * Website sign-in in a screen of its own, built the way does it (WebViewActivity): ordinary Android views and a
  * plain WebView - not a WebView inside Compose. RESULT_OK = the login was found and its cookies were saved for yt-dlp.
  * Started from MainActivity with the extra "url" (the link that needs the login; null = YouTube).
  */
@@ -43,7 +43,7 @@ class WebLoginActivity : ComponentActivity() {
     private lateinit var bar: ProgressBar
     private lateinit var errorBox: LinearLayout
     private lateinit var errorText: TextView
-    private var mode = 0            // 0 = phone (the WebView's own user agent, like YTDLnis), 1 = Chrome, 2 = desktop site
+    private var mode = 0            // 0 = phone (the WebView's own user agent), 1 = Chrome, 2 = desktop site
     private var retries = 0         // automatic retries used for a blank page
     private var saved = false
     private val modeNames = listOf("Phone", "Chrome", "Desktop")
@@ -122,7 +122,7 @@ class WebLoginActivity : ComponentActivity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun configureWebView() {
-        // the same settings YTDLnis uses
+        // the same settings uses
         web.settings.apply {
             javaScriptEnabled = true
             javaScriptCanOpenWindowsAutomatically = true
@@ -166,9 +166,15 @@ class WebLoginActivity : ComponentActivity() {
                 val host = Uri.parse(url ?: "").host ?: ""
                 val onSite = site.hosts.any { host == it || host.endsWith(".$it") }
                 if (onSite) web.postDelayed({ checkBlank() }, 2500)
-                if (saved || site.doneCookies.isEmpty() || !onSite) return
-                val ck = CookieManager.getInstance().getCookie(site.cookieSites[0].first) ?: ""
-                if (site.doneCookies.any { ck.contains("$it=") } && saveCookies()) done()
+                if (!onSite) return
+                // Patch 86: only the cookie NAMES go to the Log (never the values)
+                val names = Cookies.cookieNames(CookieManager.getInstance().getCookie(site.cookieSites[0].first))
+                AppLog.add("LOGIN", "cookies of ${site.name}: " + names.sorted().joinToString(", ").take(300) + " | login found: ${site.loggedIn(names)}")
+                if (saved || !site.canDetect) return
+                // a security / verification step is still open: wait for the user to finish it
+                if (Regex("checkpoint|two_step|two-step|login_approval|login/identify|recover|confirmemail|/challenge|auth_platform", RegexOption.IGNORE_CASE)
+                        .containsMatchIn(url ?: "")) return
+                if (site.loggedIn(names) && saveCookies()) done()
             }
         }
     }
@@ -180,7 +186,7 @@ class WebLoginActivity : ComponentActivity() {
             1 -> chromeMobileUa(d)
             else -> "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36"
         }
-        // wide viewport / overview only for the desktop site (as in YTDLnis)
+        // wide viewport / overview only for the desktop site
         web.settings.useWideViewPort = mode == 2
         web.settings.loadWithOverviewMode = mode == 2
     }
@@ -209,13 +215,23 @@ class WebLoginActivity : ComponentActivity() {
 
     private fun saveCookies(): Boolean {
         val n = Cookies.exportSite(this, site.cookieSites)
-        if (n > 0) { saved = true; Toast.makeText(this, "Signed in to ${site.name} ✓", Toast.LENGTH_LONG).show() }
-        else Toast.makeText(this, "No login found - sign in first", Toast.LENGTH_LONG).show()
+        if (n > 0) { saved = true; Lang.toast(this, "Signed in to ${site.name} ✓", Toast.LENGTH_LONG).show() }
+        else Lang.toast(this, "No login found - sign in first", Toast.LENGTH_LONG).show()
         return n > 0
     }
 
     private fun done() { setResult(RESULT_OK); finish() }
-    private fun onOk() { if (saveCookies()) done() }
+    private var okTaps = 0
+    private fun onOk() {
+        val names = Cookies.cookieNames(CookieManager.getInstance().getCookie(site.cookieSites[0].first))
+        // Patch 86: OK before the login is finished used to say "Signed in" because the login page itself leaves cookies
+        if (site.canDetect && !site.loggedIn(names) && okTaps++ == 0) {
+            Lang.toast(this, "Not signed in to ${site.name} yet. Finish the login in the page first (if ${site.name} blocked it, confirm it " +
+                "from another device or turn VPN off), then tap OK. Tap OK again to save the cookies anyway.", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (saveCookies()) done()
+    }
 
     private fun showMenu(anchor: View) {
         val m = PopupMenu(this, anchor)
@@ -228,15 +244,15 @@ class WebLoginActivity : ComponentActivity() {
                 1 -> { hideError(); web.reload() }
                 2 -> {
                     hideError(); mode = (mode + 1) % 3; applyMode()
-                    Toast.makeText(this, "Browser type: ${modeNames[mode]}", Toast.LENGTH_SHORT).show()
+                    Lang.toast(this, "Browser type: ${modeNames[mode]}", Toast.LENGTH_SHORT).show()
                     web.reload()
                 }
                 3 -> {
                     web.url?.let { (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("link", it)) }
-                    Toast.makeText(this, "Link copied", Toast.LENGTH_SHORT).show()
+                    Lang.toast(this, "Link copied", Toast.LENGTH_SHORT).show()
                 }
                 4 -> try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(web.url ?: site.loginUrl))) }
-                     catch (_: Exception) { Toast.makeText(this, "No browser found", Toast.LENGTH_SHORT).show() }
+                     catch (_: Exception) { Lang.toast(this, "No browser found", Toast.LENGTH_SHORT).show() }
             }
             true
         }

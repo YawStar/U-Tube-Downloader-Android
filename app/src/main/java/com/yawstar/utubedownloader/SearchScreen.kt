@@ -1,7 +1,8 @@
 package com.yawstar.utubedownloader
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -20,6 +21,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
@@ -35,7 +38,7 @@ private val engines = listOf("youtube" to "YouTube", "google" to "Google", "duck
 private fun findUrl(s: String): String? = Regex("https?://\\S+").find(s)?.value
 
 /**
- * YTDLnis-style search page (Patch 27): opens when the Home search bar is tapped.
+ * Search page (Patch 27): opens when the Home search bar is tapped.
  * Shows "Link you copied" (tap = paste + fetch) and the search history (tap = run it, arrow = put it in the box).
  */
 @Composable
@@ -45,6 +48,8 @@ fun SearchScreen(onClose: () -> Unit, onOpen: (String) -> Unit, onUrl: (String) 
     var engine by remember { mutableStateOf(Prefs.searchEngine(ctx)) }
     var history by remember { mutableStateOf(Prefs.history(ctx)) }
     var copied by remember { mutableStateOf<String?>(null) }
+    var deleting by remember { mutableStateOf<String?>(null) }       // Patch 77: history entry waiting for "Deleting ...?" OK
+    val haptic = LocalHapticFeedback.current
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     BackHandler { onClose() }
@@ -103,17 +108,30 @@ fun SearchScreen(onClose: () -> Unit, onOpen: (String) -> Unit, onUrl: (String) 
                 }
             }
             items(shown) { h ->
-                SearchRow(AppIcons.History, h, null, onClick = { run(h) }) {
+                SearchRow(AppIcons.History, h, null, onClick = { run(h) },
+                    onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); deleting = h }) {
                     IconButton(onClick = { text = h }) { Icon(AppIcons.NorthWest, contentDescription = "Use") }
                 }
             }
         }
     }
+
+    // Patch 77: long-press on a history row asks "Deleting ..." and OK removes it from the history
+    deleting?.let { h ->
+        AlertDialog(onDismissRequest = { deleting = null },
+            text = { Text("Deleting \"$h\"", maxLines = 4, overflow = TextOverflow.Ellipsis) },
+            confirmButton = {
+                TextButton(onClick = { Prefs.removeHistory(ctx, h); history = Prefs.history(ctx); deleting = null }) { Text("OK") }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } })
+    }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SearchRow(icon: ImageVector, title: String, subtitle: String?, onClick: () -> Unit, trailing: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
+private fun SearchRow(icon: ImageVector, title: String, subtitle: String?, onClick: () -> Unit,
+                      onLongClick: (() -> Unit)? = null, trailing: @Composable () -> Unit) {
+    Row(Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(start = 16.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(20.dp))

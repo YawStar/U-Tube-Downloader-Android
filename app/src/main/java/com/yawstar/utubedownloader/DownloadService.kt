@@ -19,13 +19,13 @@ class DownloadService : Service() {
         NotificationCompat.Builder(this, "dl")
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle("YawStar U-Tube Downloader")
-            .setContentText(text)
+            .setContentText(Lang.tr(text))
             .setProgress(100, pct, pct == 0)
             .setOngoing(true).setOnlyAlertOnce(true).build()
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel("dl", "Downloads", NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel("dl", Lang.tr("Downloads"), NotificationManager.IMPORTANCE_LOW))
         ServiceCompat.startForeground(this, 1, notif("Starting...", 0),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         if (job == null) job = scope.launch {

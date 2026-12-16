@@ -17,6 +17,7 @@ class App : Application() {
         } catch (e: Exception) { e.printStackTrace() }
         // YouTube changes often: always refresh the yt-dlp engine at startup.
         Prefs.init(this)
+        Lang.load(this)          // Patch 79: app language
         Cookies.refresh(this)
         Backup.autoIfNeeded(this)
         Downloads.updateEngine(this)

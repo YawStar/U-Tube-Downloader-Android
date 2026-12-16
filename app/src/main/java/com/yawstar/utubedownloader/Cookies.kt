@@ -37,6 +37,24 @@ object Cookies {
         file(ctx).takeIf { it.exists() }?.readLines()?.any { cookieDomain(it)?.let { d -> d == domain || d.endsWith(".$domain") } == true } == true
     } catch (_: Exception) { false }
 
+    /** Patch 86: the cookie names (not the values) of a "name=value; name=value" header. */
+    fun cookieNames(header: String?): Set<String> =
+        (header ?: "").split(";").map { it.trim().substringBefore('=').trim() }.filter { it.isNotEmpty() }.toSet()
+
+    /**
+     * Patch 86: true when cookies.txt holds the LOGIN cookies of [site] (e.g. Facebook: c_user and xs). Any cookie of the website
+     * is not enough: a visit to the login page already leaves cookies behind, also when the login was refused.
+     */
+    fun signedIn(ctx: Context, site: LoginSite): Boolean = try {
+        val doms = site.cookieSites.map { it.second.trimStart('.').lowercase() }
+        val names = HashSet<String>()
+        file(ctx).takeIf { it.exists() }?.readLines()?.forEach { l ->
+            val d = cookieDomain(l)
+            if (d != null && doms.any { r -> d == r || d.endsWith(".$r") }) names.add(l.split("\t")[5])
+        }
+        if (site.canDetect) site.loggedIn(names) else names.isNotEmpty()
+    } catch (_: Exception) { false }
+
     private fun cookieDomain(line: String): String? {
         if (line.isBlank() || (line.startsWith("#") && !line.startsWith("#HttpOnly_"))) return null
         val parts = line.split("\t")

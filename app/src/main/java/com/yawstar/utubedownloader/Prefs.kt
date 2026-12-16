@@ -77,6 +77,11 @@ object Prefs {
         p(ctx).edit().putString("search_history", list.take(30).joinToString("\n")).apply()
     }
     fun clearHistory(ctx: Context) { p(ctx).edit().remove("search_history").apply() }
+    /** Patch 77: removes one entry (long-press on a history row of the search page). */
+    fun removeHistory(ctx: Context, s: String) {
+        val rest = history(ctx).filter { it != s }
+        if (rest.isEmpty()) clearHistory(ctx) else p(ctx).edit().putString("search_history", rest.joinToString("\n")).apply()
+    }
 
     // ---- Folders (Patch 55: default Download/YS-UTD/Video, Download/YS-UTD/Audio and Download/YS-UTD/Image) ----
     fun videoBase(ctx: Context) = p(ctx).getString("video_base", "Download") ?: "Download"   // Download | Movies | DCIM
@@ -107,6 +112,10 @@ object Prefs {
     }
 
     // ---- Downloads ----
+    fun incognito(ctx: Context) = p(ctx).getBoolean("incognito", false)
+    fun setIncognito(ctx: Context, v: Boolean) { p(ctx).edit().putBoolean("incognito", v).apply() }
+    fun notifyDone(ctx: Context) = p(ctx).getBoolean("notify_done", true)
+    fun setNotifyDone(ctx: Context, v: Boolean) { p(ctx).edit().putBoolean("notify_done", v).apply() }
     fun quickDownload(ctx: Context) = p(ctx).getBoolean("quick_download", false)
     fun setQuickDownload(ctx: Context, v: Boolean) { p(ctx).edit().putBoolean("quick_download", v).apply() }
     fun concurrent(ctx: Context) = p(ctx).getInt("concurrent", 2).coerceIn(1, 10)
@@ -177,7 +186,7 @@ object Prefs {
     }
     fun resetDownloads(ctx: Context) {
         p(ctx).edit().apply {
-            listOf("quick_download", "wifi_only", "convert_h264", "concurrent", "limit_rate", "dup_mode", "delay_min", "delay_max", "metered_ok",
+            listOf("incognito", "item_url", "notify_done", "quick_download", "wifi_only", "concurrent", "limit_rate", "dup_mode", "delay_min", "delay_max", "metered_ok",
                 "force_ipv4", "use_cookies", "proxy", "pref_type", "remember_type", "conc_frags", "buffer_size", "socket_timeout", "retries",
                 "frag_retries", "sched_on", "sched_start", "sched_end").forEach { remove(it) }
         }.apply()
@@ -243,7 +252,7 @@ object Prefs {
                 "file_template").forEach { remove(it) }
         }.apply()
     }
-    // ---- Patch 53: Processing page (like YTDLnis) ----
+    // ---- Patch 53: Processing page ----
     /** SponsorBlock categories, in the order of the check boxes (bit 0 = first). */
     val sbNames = listOf("music_offtopic", "sponsor", "intro", "outro", "selfpromo", "preview", "filler", "interaction", "hook")
     fun useSponsorBlock(ctx: Context) = p(ctx).getBoolean("sb_use", true)
@@ -291,7 +300,7 @@ object Prefs {
     fun setAddChapters(ctx: Context, v: Boolean) { p(ctx).edit().putBoolean("add_chapters", v).apply() }
     private val processingKeys = listOf("sb_use", "sb_mask", "sb_url", "mtime", "write_description", "use_extra_commands", "force_keyframes",
         "embed_metadata", "audio_bitrate", "embed_thumb_audio", "crop_thumb", "embed_subs", "write_subs", "write_auto_subs", "no_keep_subs",
-        "sub_langs", "sub_format", "write_thumbnail", "embed_thumb_video", "thumb_format", "add_chapters")
+        "sub_langs", "sub_format", "write_thumbnail", "embed_thumb_video", "thumb_format", "add_chapters", "convert_h264")
     fun resetProcessing(ctx: Context) { p(ctx).edit().apply { processingKeys.forEach { remove(it) } }.apply() }
 
     fun embedMetadata(ctx: Context) = p(ctx).getBoolean("embed_metadata", true)
@@ -311,10 +320,11 @@ object Prefs {
                 "audio_name", "image_name", "tpl_video", "tpl_audio", "tpl_saved", "check_storage", "no_part", "keep_fragments", "trim_names",
                 "restrict_names", "subdir", "cache_external", "dup_mode", "delay_min", "delay_max", "metered_ok", "force_ipv4", "use_cookies",
                 "proxy", "pref_type", "remember_type", "conc_frags", "buffer_size", "socket_timeout", "retries", "frag_retries", "sched_on",
-                "sched_start", "sched_end", "quick_download", "concurrent", "limit_rate", "wifi_only", "file_template",
-                "embed_metadata", "convert_h264", "extra_args", "clip_monitor", "check_updates", "auto_update", "channel", "fork")
+                "sched_start", "sched_end", "incognito", "notify_done", "quick_download", "concurrent", "limit_rate", "wifi_only", "file_template",
+                "embed_metadata", "convert_h264", "extra_args", "clip_monitor", "check_updates", "auto_update", "channel", "fork", "language")
                 .plus(processingKeys).forEach { remove(it) }
         }.apply()
         init(ctx)
+        Lang.load(ctx)
     }
 }

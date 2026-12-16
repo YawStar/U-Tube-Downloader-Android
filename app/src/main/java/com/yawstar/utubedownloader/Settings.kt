@@ -23,6 +23,7 @@ import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.*
@@ -42,16 +43,16 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 // ---------------------------------------------------------------------------------------------
-// Patch 25: YTDLnis-style Settings: a search box, a list of categories, and one page per category.
+// Patch 25: Settings: a search box, a list of categories, and one page per category.
 // ---------------------------------------------------------------------------------------------
 
 private class Cat(val key: String, val icon: ImageVector, val title: String, val summary: String)
 
 private val cats = listOf(
-    Cat("general", Icons.Outlined.Settings, "General", "Theme, Label visibility, Home screen, Search engine"),
+    Cat("general", Icons.Outlined.Settings, "General", "Language, Theme, Label visibility, Home screen, Search engine"),
     Cat("folders", AppIcons.Folder, "Folders", "Video folder, Audio folder, Image folder, Cache folder, Filename template, Subdirectories"),
     Cat("downloads", AppIcons.DownloadOutlined, "Downloads", "Download card, Duplicates, Network, Concurrent downloads, Limit rate, Schedule"),
-    Cat("processing", AppIcons.Processing, "Processing", "SponsorBlock, Embed metadata, Subtitles, Thumbnails, Chapters in videos"),
+    Cat("processing", AppIcons.Processing, "Processing", "SponsorBlock, Embed metadata, Convert to AVC, Subtitles, Thumbnails, Chapters in videos"),
     Cat("updating", AppIcons.Upgrade, "Updating", "Update yt-dlp, Check for updates, Channel"),
     Cat("account", Icons.Outlined.AccountCircle, "Account", "YouTube sign-in, cookies.txt"),
     Cat("advanced", Icons.Outlined.Build, "Advanced", "Extra arguments, Log, Battery, Reset"),
@@ -61,6 +62,7 @@ private val cats = listOf(
 private class SItem(val title: String, val page: String, val keywords: String = "")
 
 private val searchItems = listOf(
+    SItem("Language", "general", "language english myanmar burmese translate"),
     SItem("Theme", "general", "dark light mode appearance"),
     SItem("Label visibility", "general", "bottom bar labels navigation"),
     SItem("Preferred home screen", "general", "start tab first screen"),
@@ -69,6 +71,8 @@ private val searchItems = listOf(
     SItem("Video folder", "folders", "output location where save movies download"),
     SItem("Audio folder", "folders", "output location music download"),
     SItem("Image folder", "folders", "thumbnail picture photo output location"),
+    SItem("Incognito", "downloads", "private history hidden not listed"),
+    SItem("Download notifications", "downloads", "notification finished failed done complete alert"),
     SItem("Show download card", "downloads", "quick download skip format sheet fast"),
     SItem("Prevent duplicate downloads", "downloads", "already downloaded same link archive"),
     SItem("Download delay", "downloads", "wait seconds between downloads"),
@@ -86,7 +90,7 @@ private val searchItems = listOf(
     SItem("Concurrent downloads", "downloads", "parallel same time queue"),
     SItem("Limit download rate", "downloads", "speed bandwidth"),
     SItem("Wi-Fi only", "downloads", "mobile data cellular"),
-    SItem("Convert to AVC after downloaded", "downloads", "h264 h.264 avc encode recode transcode convert av1 vp9 hevc codec gallery play"),
+    SItem("Convert to AVC after downloaded", "processing", "h264 h.264 avc encode recode transcode convert av1 vp9 hevc codec gallery play"),
     SItem("Cache folder", "folders", "temporary unfinished location external internal"),
     SItem("Check for available storage", "folders", "free space disk full"),
     SItem("Don't download as fragments", "folders", "part files no-part direct"),
@@ -132,11 +136,12 @@ private val searchItems = listOf(
     SItem("Source code", "about", "github"),
     SItem("Donate", "about", "support heart"),
     SItem("Telegram", "about", "contact channel"),
+    SItem("Check for updates", "about", "new version release github apk"),
     SItem("Accents", "general", "colour accent material you monochrome"),
     SItem("High contrast", "general", "pure black white amoled"),
     SItem("Hide thumbnails", "general", "images pictures"),
     SItem("Modify download card", "general", "downloaded list duration size date"),
-    SItem("Use item URL instead of playlist URL", "general", "youtube list"),
+    SItem("Use item URL instead of playlist URL", "downloads", "youtube list playlist mix"),
     SItem("License", "about", "gpl"),
 )
 
@@ -229,7 +234,7 @@ private fun SettingsHome(onOpen: (String) -> Unit) {
                 PrefSwitch("Automatic backup", "Automatically make a backup of everything when a new version of the application is found",
                     autoBackup, AppIcons.Timer) { autoBackup = it; Backup.setAuto(ctx, it) }
                 PrefRow("Backup path", Backup.SHOWN_PATH, AppIcons.Folder,
-                    onClick = { Toast.makeText(ctx, "Backups are saved in ${Backup.REL_PATH}", Toast.LENGTH_LONG).show() })
+                    onClick = { Lang.toast(ctx, "Backups are saved in ${Backup.REL_PATH}", Toast.LENGTH_LONG).show() })
                 cats.first { it.key == "about" }.let { c -> PrefRow(c.title, c.summary, c.icon, onClick = { onOpen(c.key) }) }
             } else {
                 val hits = searchItems.filter { (it.title + " " + it.keywords).contains(query, ignoreCase = true) }
@@ -243,10 +248,10 @@ private fun SettingsHome(onOpen: (String) -> Unit) {
         }
     }
     if (backupDlg) CheckDialog("Select backup categories", backupOpts, Backup.DEFAULT_MASK, { mask ->
-        if (mask == 0) Toast.makeText(ctx, "Nothing selected", Toast.LENGTH_SHORT).show()
+        if (mask == 0) Lang.toast(ctx, "Nothing selected", Toast.LENGTH_SHORT).show()
         else scope.launch {
             val r = withContext(Dispatchers.IO) { Backup.save(ctx.applicationContext, mask) }
-            Toast.makeText(ctx, r.message, Toast.LENGTH_LONG).show()
+            Lang.toast(ctx, r.message, Toast.LENGTH_LONG).show()
         }
     }) { backupDlg = false }
 }
@@ -260,9 +265,9 @@ private fun GeneralPage(onBack: () -> Unit) {
     var clip by remember { mutableStateOf(ClipMonitor.enabled(ctx)) }
     var home by remember { mutableIntStateOf(Prefs.homeScreen(ctx)) }
     var engine by remember { mutableStateOf(Prefs.searchEngine(ctx)) }
-    var itemUrl by remember { mutableStateOf(Prefs.useItemUrl(ctx)) }
     SubPage("General", onBack) {
         PrefHeader("Appearance")
+        PrefRow("Language", Lang.languages.first { it.first == Lang.code }.second, AppIcons.Language, onClick = { dlg = "lang" })
         PrefRow("Theme", labelOf(themeOpts, Prefs.theme), AppIcons.Paint, onClick = { dlg = "theme" })
         PrefRow("Accents", labelOf(accentOpts, Prefs.accent), AppIcons.Palette, onClick = { dlg = "accent" })
         PrefSwitch("High contrast", "Pure black / white theme", Prefs.highContrast, icon = AppIcons.Contrast) { Prefs.setHighContrast(ctx, it) }
@@ -273,13 +278,12 @@ private fun GeneralPage(onBack: () -> Unit) {
         PrefRow("Preferred home screen", labelOf(homeOpts, home), AppIcons.HomeIcon, onClick = { dlg = "home" })
         PrefRow("Preferred search engine", labelOf(engineOpts, engine), AppIcons.SearchIcon, onClick = { dlg = "engine" })
         PrefHeader("Miscellaneous")
-        PrefSwitch("Use item URL instead of playlist URL", "A YouTube video link that also has a playlist (&list=...) is cut down to the video itself",
-            itemUrl, icon = AppIcons.Quote) { itemUrl = it; Prefs.setUseItemUrl(ctx, it) }
         PrefSwitch("Check clipboard in the home screen", "Automatically detect video links you copied", clip, icon = AppIcons.Paste) {
             clip = it; ClipMonitor.setEnabled(ctx, it)
         }
     }
     when (dlg) {
+        "lang" -> RadioDialog("Language", Lang.languages, Lang.code, { Lang.set(ctx, it) }) { dlg = null }
         "theme" -> RadioDialog("Theme", themeOpts, Prefs.theme, { Prefs.setTheme(ctx, it) }) { dlg = null }
         "accent" -> RadioDialog("Accents", accentOpts, Prefs.accent, { Prefs.setAccent(ctx, it) }) { dlg = null }
         "thumbs" -> CheckDialog("Hide thumbnails", thumbOpts, Prefs.hideThumbs, { Prefs.setHideThumbs(ctx, it) }) { dlg = null }
@@ -374,7 +378,7 @@ private fun FoldersPage(onBack: () -> Unit, onTemp: () -> Unit) {
                     checkSt = true; noPart = false; keepFrag = false; trim = true; restrict = false; sub = 0
                     tv = Prefs.template(ctx, false); ta = Prefs.template(ctx, true)
                     dlg = null
-                    Toast.makeText(ctx, "Folder settings reset", Toast.LENGTH_SHORT).show()
+                    Lang.toast(ctx, "Folder settings reset", Toast.LENGTH_SHORT).show()
                 }) { Text("Reset") }
             },
             dismissButton = { TextButton(onClick = { dlg = null }) { Text("Cancel") } })
@@ -569,13 +573,15 @@ private fun valueOrNotSet(v: String) = v.ifEmpty { "Not set" }
 private fun DownloadsPage(onBack: () -> Unit) {
     val ctx = LocalContext.current
     var dlg by remember { mutableStateOf<String?>(null) }
+    var incog by remember { mutableStateOf(Prefs.incognito(ctx)) }
+    var notifyDone by remember { mutableStateOf(Prefs.notifyDone(ctx)) }
+    var itemUrl by remember { mutableStateOf(Prefs.useItemUrl(ctx)) }
     var quick by remember { mutableStateOf(Prefs.quickDownload(ctx)) }
     var dup by remember { mutableStateOf(Prefs.dupMode(ctx)) }
     var dMin by remember { mutableIntStateOf(Prefs.delayMin(ctx)) }
     var dMax by remember { mutableIntStateOf(Prefs.delayMax(ctx)) }
     var metered by remember { mutableStateOf(Prefs.meteredOk(ctx)) }
     var wifi by remember { mutableStateOf(Prefs.wifiOnly(ctx)) }
-    var conv by remember { mutableStateOf(Prefs.convertH264(ctx)) }
     var ipv4 by remember { mutableStateOf(Prefs.forceIpv4(ctx)) }
     var cookies by remember { mutableStateOf(Prefs.useCookies(ctx)) }
     var proxy by remember { mutableStateOf(Prefs.proxy(ctx)) }
@@ -591,12 +597,19 @@ private fun DownloadsPage(onBack: () -> Unit) {
     var sched by remember { mutableStateOf(Prefs.scheduleOn(ctx)) }
     var sStart by remember { mutableIntStateOf(Prefs.schedStart(ctx)) }
     var sEnd by remember { mutableIntStateOf(Prefs.schedEnd(ctx)) }
-    fun toast(t: String) = Toast.makeText(ctx, t, Toast.LENGTH_SHORT).show()
+    fun toast(t: String) = Lang.toast(ctx, t, Toast.LENGTH_SHORT).show()
     SubPage("Downloads", onBack) {
         PrefHeader("Downloading")
+        PrefSwitch("Incognito", "Download without adding to history (the file is saved, but it is not listed in the Downloaded tab)",
+            incog, AppIcons.Moon) { incog = it; Prefs.setIncognito(ctx, it) }
+        PrefSwitch("Download notifications", "Show a notification when a download is finished or has failed",
+            notifyDone, Icons.Outlined.Notifications) { notifyDone = it; Prefs.setNotifyDone(ctx, it) }
         PrefSwitch("Show download card",
             "Modify settings for that item before downloading. Disabling this option starts the download immediately with the Fast (H.264) choice",
             !quick, AppIcons.CreditCard) { quick = !it; Prefs.setQuickDownload(ctx, !it) }
+        PrefSwitch("Use item URL instead of playlist URL",
+            "On: a YouTube video link that also has a playlist (&list=...) downloads only that video, and the download card tells you it is in a playlist. Off: it opens the playlist download screen",
+            itemUrl, AppIcons.Quote) { itemUrl = it; Prefs.setUseItemUrl(ctx, it) }
         PrefRow("Prevent duplicate downloads", labelOf(dupOpts, dup), AppIcons.Copy, onClick = { dlg = "dup" })
         PrefRow("Download delay", if (dMax > 0) "$dMin - $dMax seconds" else "No delay set", AppIcons.Timer, onClick = { dlg = "delay" })
         PrefSwitch("Download over metered networks",
@@ -610,11 +623,6 @@ private fun DownloadsPage(onBack: () -> Unit) {
         }
         PrefRow("Proxy URL", if (proxy.isEmpty()) "Use the specified HTTP/HTTPS/SOCKS proxy, e.g. socks5://127.0.0.1:1080" else proxy,
             AppIcons.Link, onClick = { dlg = "proxy" })
-        PrefSwitch("Convert to AVC after downloaded",
-            "When a video has finished downloading, re-encode it to H.264 (AVC) so every phone and Gallery can play it " +
-            "(AV1 / VP9 / HEVC videos). Slow and uses battery, so it is off by default. " +
-            "You can also convert a saved video later: Downloaded > ⋮ > Convert to H.264 (AVC).",
-            conv, AppIcons.Layers) { conv = it; Prefs.setConvertH264(ctx, it) }
         PrefRow("Preferred download type", "Which choice of the download card is selected first [${labelOf(typeOpts, ptype)}]",
             AppIcons.DownloadOutlined, onClick = { dlg = "type" })
         PrefSwitch("Remember download type", "Select the last used type (audio or video) for the next item",
@@ -683,8 +691,8 @@ private fun DownloadsPage(onBack: () -> Unit) {
                 TextButton(onClick = {
                     Prefs.resetDownloads(ctx)
                     // Patch 70: show what is really stored now (the defaults changed in Patch 56; a typed-in copy of them went out of date)
-                    quick = Prefs.quickDownload(ctx); dup = Prefs.dupMode(ctx); dMin = Prefs.delayMin(ctx); dMax = Prefs.delayMax(ctx)
-                    metered = Prefs.meteredOk(ctx); wifi = Prefs.wifiOnly(ctx); conv = Prefs.convertH264(ctx); ipv4 = Prefs.forceIpv4(ctx)
+                    incog = Prefs.incognito(ctx); notifyDone = Prefs.notifyDone(ctx); itemUrl = Prefs.useItemUrl(ctx); quick = Prefs.quickDownload(ctx); dup = Prefs.dupMode(ctx); dMin = Prefs.delayMin(ctx); dMax = Prefs.delayMax(ctx)
+                    metered = Prefs.meteredOk(ctx); wifi = Prefs.wifiOnly(ctx); ipv4 = Prefs.forceIpv4(ctx)
                     cookies = Prefs.useCookies(ctx); proxy = Prefs.proxy(ctx); ptype = Prefs.prefType(ctx); rtype = Prefs.rememberType(ctx)
                     frags = Prefs.fragments(ctx); conc = Prefs.concurrent(ctx); rate = Prefs.limitRate(ctx); buf = Prefs.bufferSize(ctx)
                     tout = Prefs.socketTimeout(ctx); retries = Prefs.retries(ctx); fretries = Prefs.fragRetries(ctx)
@@ -704,7 +712,7 @@ private val bitrateOpts = listOf("" to "Default", "320" to "320 kbps", "256" to 
 private val subFmtOpts = listOf("" to "Default", "srt" to "srt", "ass" to "ass", "lrc" to "lrc", "vtt" to "vtt")
 private val thumbFmtOpts = listOf("jpg" to "jpg", "png" to "png", "webp" to "webp")
 
-/** Patch 53: the Processing page like YTDLnis (General / Audio / Video); every row changes the yt-dlp command of the next download. */
+/** Patch 53: the Processing page (General / Audio / Video); every row changes the yt-dlp command of the next download. */
 @Composable
 private fun ProcessingPage(onBack: () -> Unit) {
     val ctx = LocalContext.current
@@ -730,6 +738,7 @@ private fun ProcessingPage(onBack: () -> Unit) {
     var thumbV by remember { mutableStateOf(Prefs.embedThumbVideo(ctx)) }
     var thumbFmt by remember { mutableStateOf(Prefs.thumbFormat(ctx)) }
     var chapters by remember { mutableStateOf(Prefs.addChapters(ctx)) }
+    var conv by remember { mutableStateOf(Prefs.convertH264(ctx)) }       // Patch 78: moved here from Downloads
     SubPage("Processing", onBack) {
         PrefHeader("General")
         PrefSwitch("Use SponsorBlock", null, useSb, AppIcons.ContentCut) { useSb = it; Prefs.setUseSponsorBlock(ctx, it) }
@@ -755,6 +764,11 @@ private fun ProcessingPage(onBack: () -> Unit) {
         PrefSwitch("Crop thumbnail", "Crop the thumbnail into a square for audio downloads", crop, AppIcons.Copy) { crop = it; Prefs.setCropThumb(ctx, it) }
 
         PrefHeader("Video")
+        PrefSwitch("Convert to AVC after downloaded",
+            "When a video has finished downloading, re-encode it to H.264 (AVC) so every phone and Gallery can play it " +
+            "(AV1 / VP9 / HEVC videos). Slow and uses battery, so turn it off if you do not need it. " +
+            "You can also convert a saved video later: Downloaded > ⋮ > Convert to H.264 (AVC).",
+            conv, AppIcons.Layers) { conv = it; Prefs.setConvertH264(ctx, it) }
         PrefSwitch("Embed subtitles", "Add subtitles in the video", embedSubs, AppIcons.Quote) { embedSubs = it; Prefs.setEmbedSubs(ctx, it) }
         PrefSwitch("Save subtitles", "Write subtitle file", writeSubs, AppIcons.Save) { writeSubs = it; Prefs.setWriteSubs(ctx, it) }
         PrefSwitch("Save automatic subtitles", "Write subtitle file", autoSubs, AppIcons.Save) { autoSubs = it; Prefs.setWriteAutoSubs(ctx, it) }
@@ -794,9 +808,9 @@ private fun ProcessingPage(onBack: () -> Unit) {
                     bitrate = Prefs.audioBitrate(ctx); thumbA = Prefs.embedThumbAudio(ctx); crop = Prefs.cropThumb(ctx)
                     embedSubs = Prefs.embedSubs(ctx); writeSubs = Prefs.writeSubs(ctx); autoSubs = Prefs.writeAutoSubs(ctx); noKeep = Prefs.noKeepSubs(ctx)
                     subLangs = Prefs.subLangs(ctx); subFmt = Prefs.subFormat(ctx); saveThumb = Prefs.saveThumbnail(ctx)
-                    thumbV = Prefs.embedThumbVideo(ctx); thumbFmt = Prefs.thumbFormat(ctx); chapters = Prefs.addChapters(ctx)
+                    thumbV = Prefs.embedThumbVideo(ctx); thumbFmt = Prefs.thumbFormat(ctx); chapters = Prefs.addChapters(ctx); conv = Prefs.convertH264(ctx)
                     dlg = null
-                    Toast.makeText(ctx, "Processing settings reset", Toast.LENGTH_SHORT).show()
+                    Lang.toast(ctx, "Processing settings reset", Toast.LENGTH_SHORT).show()
                 }) { Text("Reset") }
             },
             dismissButton = { TextButton(onClick = { dlg = null }) { Text("Cancel") } })
@@ -852,7 +866,7 @@ private fun UpdatingPage(onBack: () -> Unit) {
         PrefRow("Reset", "Reset all preferences in this screen", Icons.Outlined.Refresh, onClick = {
             AppPrefs.resetUpdateSettings(ctx)
             check = AppPrefs.checkUpdates(ctx); auto = AppPrefs.autoUpdate(ctx); channel = AppPrefs.channel(ctx); fork = AppPrefs.fork(ctx)   // Patch 70: channel is Stable after a reset
-            Toast.makeText(ctx, "Updating settings reset", Toast.LENGTH_SHORT).show()
+            Lang.toast(ctx, "Updating settings reset", Toast.LENGTH_SHORT).show()
         })
     }
 
@@ -862,11 +876,11 @@ private fun UpdatingPage(onBack: () -> Unit) {
         onSave = { t ->
             val v = t.trim().removePrefix("https://github.com/").trim('/')
             if (v.isEmpty() || Regex("[\\w.-]+/[\\w.-]+").matches(v)) { fork = v; AppPrefs.setFork(ctx, v) }
-            else Toast.makeText(ctx, "Use the form owner/repo", Toast.LENGTH_SHORT).show()
+            else Lang.toast(ctx, "Use the form owner/repo", Toast.LENGTH_SHORT).show()
         }, onDismiss = { forkDlg = false })
 }
 
-/** YTDLnis-style status card: green when the engine was checked, grey while checking, red when the update failed. */
+/** Status card: green when the engine was checked, grey while checking, red when the update failed. */
 @Composable
 private fun EngineStatusCard(channelLabel: String) {
     val ctx = LocalContext.current
@@ -937,18 +951,19 @@ private fun ago(ms: Long): String {
 private fun AccountPage(onSignIn: (String?) -> Unit, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) Toast.makeText(ctx,
+        if (uri != null) Lang.toast(ctx,
             if (Cookies.import(ctx, uri)) "Cookies imported" else "Not a valid cookies.txt",
             Toast.LENGTH_LONG).show()
     }
     SubPage("Account", onBack) {
         PrefHeader("YouTube")
-        PrefRow("YouTube account", if (Cookies.has(ctx, "youtube.com")) "Signed in" else "Not signed in")
+        val ytOn = Cookies.signedIn(ctx, LoginSites.youtube)
+        PrefRow("YouTube account", if (ytOn) "Signed in" else "Not signed in", AppIcons.YouTube)
         Text("Needed for age-restricted videos or \"Please sign in\" errors. Use a spare account.",
             fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp))
         Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { onSignIn(null) }) { Text(if (Cookies.has(ctx, "youtube.com")) "Re-sign in" else "Sign in") }
+            Button(onClick = { onSignIn(null) }) { Text(if (ytOn) "Re-sign in" else "Sign in") }
             OutlinedButton(onClick = { pick.launch(arrayOf("*/*")) }) { Text("Import cookies.txt") }
             if (Cookies.loaded) TextButton(onClick = { Cookies.signOut(ctx) }) { Text("Sign out all") }
         }
@@ -958,8 +973,14 @@ private fun AccountPage(onSignIn: (String?) -> Unit, onBack: () -> Unit) {
             fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp))
         LoginSites.all.filter { it !== LoginSites.youtube }.forEach { site ->
-            val on = Cookies.has(ctx, site.hosts[0])
-            PrefRow(site.name, if (on) "Signed in - tap to sign in again" else "Not signed in - tap to sign in",
+            val on = Cookies.signedIn(ctx, site)
+            val siteIcon = when (site.name) {
+                "Facebook" -> AppIcons.Facebook
+                "Instagram" -> AppIcons.Instagram
+                "TikTok" -> AppIcons.TikTok
+                else -> AppIcons.XLogo
+            }
+            PrefRow(site.name, if (on) "Signed in - tap to sign in again" else "Not signed in - tap to sign in", siteIcon,
                 onClick = { onSignIn("https://" + site.hosts[0]) })
         }
     }
@@ -986,10 +1007,10 @@ private fun AdvancedPage(onLog: () -> Unit, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     SubPage("Advanced", onBack) {
         PrefHeader("yt-dlp")
-        PrefRow("Extra yt-dlp arguments", if (extra.isBlank()) "None" else extra, onClick = { dlg = "extra" })
+        PrefRow("Extra yt-dlp arguments", if (extra.isBlank()) "None" else extra, AppIcons.Code, onClick = { dlg = "extra" })
         PrefHeader("Diagnostics")
-        PrefRow("Log", "Exact yt-dlp commands used for each fetch and download", onClick = onLog)
-        PrefRow("JavaScript runtime check", "Tests a YouTube video and shows whether QuickJS is found (takes up to 30 seconds)",
+        PrefRow("Log", "Exact yt-dlp commands used for each fetch and download", AppIcons.Log, onClick = onLog)
+        PrefRow("JavaScript runtime check", "Tests a YouTube video and shows whether QuickJS is found (takes up to 30 seconds)", AppIcons.Memory,
             onClick = {
                 if (!jsBusy) {
                     jsBusy = true; jsResult = "Checking..."
@@ -997,10 +1018,10 @@ private fun AdvancedPage(onLog: () -> Unit, onBack: () -> Unit) {
                 }
             })
         PrefHeader("Phone")
-        PrefRow("Ignore battery optimization", "Keeps long downloads running in the background",
+        PrefRow("Ignore battery optimization", "Keeps long downloads running in the background", AppIcons.Battery,
             onClick = { openBatterySettings(ctx) })
         PrefHeader("Reset")
-        PrefRow("Reset all settings", "Back to the defaults (your YouTube login and downloaded files are kept)",
+        PrefRow("Reset all settings", "Back to the defaults (your YouTube login and downloaded files are kept)", Icons.Outlined.Refresh,
             onClick = { dlg = "reset" })
     }
     jsResult?.let { res ->
@@ -1012,7 +1033,7 @@ private fun AdvancedPage(onLog: () -> Unit, onBack: () -> Unit) {
                 if (!jsBusy) TextButton(onClick = {
                     val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                     cm.setPrimaryClip(android.content.ClipData.newPlainText("js-check", res))
-                    Toast.makeText(ctx, "Copied", Toast.LENGTH_SHORT).show()
+                    Lang.toast(ctx, "Copied", Toast.LENGTH_SHORT).show()
                 }) { Text("Copy") }
             })
     }
@@ -1025,7 +1046,7 @@ private fun AdvancedPage(onLog: () -> Unit, onBack: () -> Unit) {
             confirmButton = {
                 TextButton(onClick = {
                     Prefs.resetAll(ctx); extra = ""; dlg = null
-                    Toast.makeText(ctx, "Settings reset", Toast.LENGTH_SHORT).show()
+                    Lang.toast(ctx, "Settings reset", Toast.LENGTH_SHORT).show()
                 }) { Text("Continue anyway") }
             },
             dismissButton = { TextButton(onClick = { dlg = null }) { Text("Cancel") } })
@@ -1034,7 +1055,7 @@ private fun AdvancedPage(onLog: () -> Unit, onBack: () -> Unit) {
 
 // ---- About ----
 
-private const val SOURCE_URL = "https://github.com/YawStar/U-Tube-Downloader/"
+private const val SOURCE_URL = "https://github.com/YawStar/U-Tube-Downloader-Android"
 private const val DONATE_URL = "https://yawstardancebox.github.io/donate/"
 private const val TELEGRAM_URL = "https://t.me/yawstarofficial"
 private const val LICENSE_URL = "https://www.gnu.org/licenses/gpl-3.0.html"
@@ -1047,17 +1068,57 @@ private fun AboutPage(onGuide: () -> Unit, onBack: () -> Unit) {
     @Suppress("DEPRECATION") val build = pkg?.versionCode ?: 0
     fun open(url: String) {
         try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-        catch (_: Exception) { Toast.makeText(ctx, "No app can open this link", Toast.LENGTH_SHORT).show() }
+        catch (_: Exception) { Lang.toast(ctx, "No app can open this link", Toast.LENGTH_SHORT).show() }
     }
+    var upd by remember { mutableStateOf<AppUpdate.Result?>(null) }       // Patch 96: Check for updates
+    var checking by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     SubPage("About", onBack) {
         PrefHeader("About")
 //        PrefRow("Version", "YawStar U-Tube Downloader v$version  (build $build)", Icons.Outlined.Info)
         PrefRow("Version", "$version (build $build)", Icons.Outlined.Info)
+        PrefRow("Check for updates", if (checking) "Checking GitHub..." else "Look for a new version on GitHub", AppIcons.Upgrade,
+            onClick = {
+                if (!checking) {
+                    checking = true
+                    scope.launch { upd = AppUpdate.check(version); checking = false }
+                }
+            })
         PrefRow("Source code", SOURCE_URL, AppIcons.Code, onClick = { open(SOURCE_URL) })
         PrefRow("Donate", DONATE_URL, AppIcons.Heart, onClick = { open(DONATE_URL) })
         PrefRow("Telegram", TELEGRAM_URL, AppIcons.Telegram, onClick = { open(TELEGRAM_URL) })
         PrefRow("License", "GNU General Public License v3.0", AppIcons.License, onClick = { open(LICENSE_URL) })
         PrefHeader("Help")
         PrefRow("Guide", "How to use the app, how to download, common problems", onClick = onGuide)
+    }
+    upd?.let { UpdateDialog(it, version, onClose = { upd = null }, open = { open(it) }) }
+}
+
+/** Patch 96: the answer of Check for updates: a new version (Download opens the APK for this phone), up to date, or an error. */
+@Composable
+private fun UpdateDialog(r: AppUpdate.Result, current: String, onClose: () -> Unit, open: (String) -> Unit) {
+    val ctx = LocalContext.current
+    if (r.error != null) {
+        AlertDialog(onDismissRequest = onClose, title = { Text("Check for updates") }, text = { Text(r.error) },
+            confirmButton = { TextButton(onClick = onClose) { Text("Close") } })
+    } else if (!r.newer) {
+        AlertDialog(onDismissRequest = onClose, title = { Text("You are up to date") },
+            text = { Text("Version $current is the newest release.") },
+            confirmButton = { TextButton(onClick = onClose) { Text("Close") } })
+    } else {
+        AlertDialog(onDismissRequest = onClose, title = { Text("Update available") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Version ${r.tag} (you have $current)", fontWeight = FontWeight.Medium)
+                    if (r.published.isNotEmpty()) Text("Published ${r.published}", fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (r.apkName != null) Text("File: ${r.apkName} (${android.text.format.Formatter.formatShortFileSize(ctx, r.apkSize)})",
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (r.notes.isNotEmpty()) Text(r.notes, fontSize = 13.sp)
+                    TextButton(onClick = { open(r.pageUrl) }) { Text("Release page") }
+                }
+            },
+            confirmButton = { TextButton(onClick = { open(r.apkUrl ?: r.pageUrl); onClose() }) { Text("Download") } },
+            dismissButton = { TextButton(onClick = onClose) { Text("Later") } })
     }
 }

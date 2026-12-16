@@ -42,6 +42,20 @@ android {
     buildFeatures { compose = true }
     composeOptions { kotlinCompilerExtensionVersion = "1.5.14" }
     packaging { jniLibs { useLegacyPackaging = true } }
+
+    applicationVariants.all {
+        val variant = this
+        variant.outputs
+            .map { it as com.android.build.gradle.internal.api.BaseVariantOutputImpl }
+            .forEach { output ->
+                val abiFilter = output.filters
+                    .firstOrNull { it.filterType == "ABI" }
+                    ?.identifier
+                    ?: "universal"
+                val baseName = "YawStar-UTube-Downloader"
+                output.outputFileName = "${baseName}-v${variant.versionName}-${abiFilter}.apk"
+            }
+    }
 }
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.06.00"))

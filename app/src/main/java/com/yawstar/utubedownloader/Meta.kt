@@ -6,7 +6,7 @@ import org.json.JSONObject
 
 /**
  * Patch 46: remembers the link and the yt-dlp command of every file the app saved, so the Downloaded list > menu
- * can show them (like YTDLnis). Keyed by the file name in the Gallery; follows rename and delete.
+ * can show them. Keyed by the file name in the Gallery; follows rename and delete.
  */
 object DlMeta {
     class Info(val url: String, val cmd: String, val time: Long)
@@ -26,6 +26,7 @@ object DlMeta {
     }
 
     @Synchronized fun save(ctx: Context, name: String, url: String, cmd: String) {
+        DlHidden.unhide(ctx, name)      // Patch 72: a new file with this name is a new item for the list
         try {
             val o = load(ctx)
             o.put(name, JSONObject().put("u", url).put("c", cmd).put("t", System.currentTimeMillis()))
@@ -140,5 +141,48 @@ object DlHistory {
         for (e in parse(arr.toString())) if (e.name !in cur) { cur[e.name] = e; n++ }
         if (n > 0) store(ctx, cur.values.toList())
         return n
+    }
+}
+
+/**
+ * Patch 72: files that were taken out of the Downloaded list with "Remove" but kept on the phone.
+ * The list does not show them; "Show removed files again" (filter menu) puts them back.
+ */
+object DlHidden {
+    private const val KEY = "hidden"
+    private const val MAX = 2000
+    private fun p(ctx: Context) = ctx.applicationContext.getSharedPreferences("yawstar_meta", Context.MODE_PRIVATE)
+
+    @Synchronized fun names(ctx: Context): Set<String> = try {
+        val a = JSONArray(p(ctx).getString(KEY, "[]") ?: "[]")
+        (0 until a.length()).map { a.getString(it) }.toSet()
+    } catch (_: Exception) { emptySet() }
+
+    private fun store(ctx: Context, s: Collection<String>) {
+        val a = JSONArray()
+        s.toList().takeLast(MAX).forEach { a.put(it) }
+        p(ctx).edit().putString(KEY, a.toString()).apply()
+    }
+
+    @Synchronized fun hide(ctx: Context, list: Collection<String>) { store(ctx, names(ctx) + list) }
+
+    @Synchronized fun unhide(ctx: Context, name: String) {
+        val cur = names(ctx)
+        if (name in cur) store(ctx, cur - name)
+    }
+
+    @Synchronized fun clear(ctx: Context) { p(ctx).edit().remove(KEY).apply() }
+}
+
+
+/** Patch 83: Incognito. Names of the files that were downloaded in incognito mode: the Downloaded list does not show them
+ *  and no link / command / history is kept for them (they are saved to the phone as usual). */
+object DlIncog {
+    private const val KEY = "incog"
+    private fun p(ctx: Context) = ctx.applicationContext.getSharedPreferences("yawstar_meta", Context.MODE_PRIVATE)
+    @Synchronized fun names(ctx: Context): Set<String> = p(ctx).getStringSet(KEY, emptySet()) ?: emptySet()
+    @Synchronized fun add(ctx: Context, name: String) {
+        val s = names(ctx).toMutableSet()
+        if (s.add(name)) p(ctx).edit().putStringSet(KEY, if (s.size > 3000) s.toList().takeLast(3000).toSet() else s).apply()
     }
 }

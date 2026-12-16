@@ -170,6 +170,8 @@ fun AppRoot(shared: String) {
     var loginReopen by remember { mutableStateOf(false) }             // after signing in, open the format sheet of the link again
     var searching by remember { mutableStateOf(false) }
     var sheetUrl by remember { mutableStateOf(extractUrl(shared)) }
+    var cardInit by remember { mutableStateOf<CardInit?>(null) }     // Patch 95: Retry / Download again open the card with the earlier choices
+    LaunchedEffect(sheetUrl) { if (sheetUrl == null) cardInit = null }
     var playlistUrl by remember { mutableStateOf<String?>(null) }    // Patch 66: playlist screen
     var clipUrl by remember { mutableStateOf<String?>(null) }
     var address by remember { mutableStateOf("") }      // Patch 43: the pasted link shown in the Home address bar
@@ -180,12 +182,15 @@ fun AppRoot(shared: String) {
         if (focused && ClipMonitor.enabled(ctx) && !login && !searching && browser == null && sheetUrl == null) {
             delay(300)
             val u = ClipMonitor.readUrl(ctx)
-            if (u != null && ClipMonitor.looksLikeVideo(u) && !ClipMonitor.isHandled(ctx, u)) clipUrl = u
+            if (u != null && ClipMonitor.looksLikeVideo(u) && !ClipMonitor.isHandled(ctx, u)) {
+                clipUrl = u
+                Downloads.prefetch(ctx, u)      // Patch 73: read the link now, so the format sheet is ready when it is tapped
+            }
         }
     }
     // (the notification permission is now asked in the setup wizard)
 
-    // Sign-in runs in its own screen (WebLoginActivity), like YTDLnis' WebViewActivity
+    // Sign-in runs in its own screen (WebLoginActivity), WebViewActivity
     val loginLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val ok = r.resultCode == android.app.Activity.RESULT_OK
         Cookies.refresh(ctx)
@@ -230,7 +235,8 @@ fun AppRoot(shared: String) {
                     address = address, onAddress = { address = it },
                     clipUrl = clipUrl?.takeIf { !ClipMonitor.isHandled(ctx, it) },
                     onClipShown = { clipUrl?.let { u -> ClipMonitor.markHandled(ctx, u) }; clipUrl = null })
-                else if (tab == 1) DownloadsScreen(onSignIn = { loginUrl = it; loginReopen = false; login = true }, onRedownload = { sheetUrl = it })
+                else if (tab == 1) DownloadsScreen(onSignIn = { loginUrl = it; loginReopen = false; login = true }, onRedownload = { cardInit = CardInit(); sheetUrl = it },
+                    onRetry = { d -> cardInit = CardInit(d.option.selector, d.option.audio, d.customName, d.adjust, d.id); sheetUrl = d.url })
                 else SettingsScreen(onSignIn = { loginUrl = it; loginReopen = false; login = true })
             }
         }
@@ -243,19 +249,23 @@ fun AppRoot(shared: String) {
                 // the first video of the list ends up at the top of the Downloading list
                 list.reversed().forEach { e -> Downloads.start(ctx, e.url, opt, null, false, null, null, e.title, e.thumb) }
                 playlistUrl = null; browser = null; tab = 1; address = ""
-                Toast.makeText(ctx, "${list.size} downloads added", Toast.LENGTH_SHORT).show()
+                Lang.toast(ctx, "${list.size} downloads added", Toast.LENGTH_SHORT).show()
             })
     }
     sheetUrl?.let { u ->
-        if (PlaylistLinks.isPurePlaylist(u)) {
-            // a link that is only a playlist opens the playlist screen instead of the format sheet
+        if (PlaylistLinks.opensPlaylist(ctx, u)) {
+            // a playlist link (or, with "Use item URL" Off, a video link with a playlist) opens the playlist screen instead of the format sheet
             LaunchedEffect(u) { sheetUrl = null; playlistUrl = u }
         } else FormatSheet(u,
             onDismiss = { sheetUrl = null },
             onSignIn = { sheetUrl = null; loginUrl = u; loginReopen = true; login = true },
             onPlaylist = { sheetUrl = null; playlistUrl = it },
+            again = cardInit,
             onStart = { o, client, name, adj ->
-                ClipMonitor.markHandled(ctx, u); Downloads.start(ctx, u, o, client, false, name, adj); sheetUrl = null; browser = null; tab = 1; address = ""
+                val ci = cardInit
+                ClipMonitor.markHandled(ctx, u); Downloads.start(ctx, u, o, client, false, name, adj, null, null, ci != null)
+                ci?.replaceId?.let { rid -> Downloads.items.removeAll { it.id == rid } }      // Patch 95: the failed row is replaced
+                sheetUrl = null; browser = null; tab = 1; address = ""
             })
     }
 }
@@ -264,7 +274,7 @@ fun AppRoot(shared: String) {
 fun HomeScreen(onOpen: (String) -> Unit, onUrl: (String) -> Unit, onSearch: () -> Unit,
                address: String, onAddress: (String) -> Unit, clipUrl: String?, onClipShown: () -> Unit) {
     val ctx = LocalContext.current
-    // YTDLnis-style: when a video link was copied, the paste button opens up to "Link you copied", then shrinks back to the icon.
+    // When a video link was copied, the paste button opens up to "Link you copied", then shrinks back to the icon.
     var pasteExpanded by remember { mutableStateOf(false) }
     LaunchedEffect(clipUrl) {
         if (clipUrl == null) pasteExpanded = false
@@ -281,9 +291,9 @@ fun HomeScreen(onOpen: (String) -> Unit, onUrl: (String) -> Unit, onSearch: () -
                 withStyle(SpanStyle(fontWeight = FontWeight.Normal, fontSize = 18.sp)) {
                     append(" U-Tube Downloader")
                 }
-            }, modifier = Modifier.padding(top = 8.dp, bottom = 14.dp))   // Patch 24: more room under the title, like YTDLnis
+            }, modifier = Modifier.padding(top = 8.dp, bottom = 14.dp))   // Patch 24: more room under the title
 
-            // YTDLnis-style search bar (Patch 27): tapping it opens the search page with history and "Link you copied"
+            // Search bar (Patch 27): tapping it opens the search page with history and "Link you copied"
             Row(Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(28.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainerHighest).clickable { onSearch() }
                 .padding(start = 16.dp, end = 4.dp),
@@ -307,20 +317,20 @@ fun HomeScreen(onOpen: (String) -> Unit, onUrl: (String) -> Unit, onSearch: () -
                             menu = false
                             val u = ClipMonitor.readUrl(ctx)
                             if (u != null) { ClipMonitor.markHandled(ctx, u); Prefs.addHistory(ctx, u); onAddress(u); onUrl(u) }
-                            else Toast.makeText(ctx, "No link in clipboard", Toast.LENGTH_SHORT).show()
+                            else Lang.toast(ctx, "No link in clipboard", Toast.LENGTH_SHORT).show()
                         })
                         DropdownMenuItem(text = { Text("Clear search history") }, onClick = {
                             menu = false; Prefs.clearHistory(ctx)
-                            Toast.makeText(ctx, "Search history cleared", Toast.LENGTH_SHORT).show()
+                            Lang.toast(ctx, "Search history cleared", Toast.LENGTH_SHORT).show()
                         })
                         DropdownMenuItem(text = { Text("Copy URLs") }, onClick = {
                             menu = false
                             val urls = Prefs.history(ctx).mapNotNull { Regex("https?://\\S+").find(it)?.value }
-                            if (urls.isEmpty()) Toast.makeText(ctx, "No URLs in history", Toast.LENGTH_SHORT).show()
+                            if (urls.isEmpty()) Lang.toast(ctx, "No URLs in history", Toast.LENGTH_SHORT).show()
                             else {
                                 val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                                 cm.setPrimaryClip(android.content.ClipData.newPlainText("URLs", urls.joinToString("\n")))
-                                Toast.makeText(ctx, "${urls.size} URL(s) copied", Toast.LENGTH_SHORT).show()
+                                Lang.toast(ctx, "${urls.size} URL(s) copied", Toast.LENGTH_SHORT).show()
                             }
                         })
                     }
@@ -345,7 +355,7 @@ fun HomeScreen(onOpen: (String) -> Unit, onUrl: (String) -> Unit, onSearch: () -
             onClick = {
                 val u = ClipMonitor.readUrl(ctx)
                 if (u != null) { ClipMonitor.markHandled(ctx, u); Prefs.addHistory(ctx, u); onAddress(u); onUrl(u) }
-                else Toast.makeText(ctx, "No link in clipboard", Toast.LENGTH_SHORT).show()
+                else Lang.toast(ctx, "No link in clipboard", Toast.LENGTH_SHORT).show()
             },
             expanded = pasteExpanded,
             icon = { Icon(AppIcons.Paste, contentDescription = "Paste link") },
@@ -360,6 +370,11 @@ fun BrowserScreen(start: String, onClose: () -> Unit, onDownload: (String) -> Un
     var current by remember { mutableStateOf(start) }
     var wv by remember { mutableStateOf<WebView?>(null) }
     BackHandler { if (wv?.canGoBack() == true) wv?.goBack() else onClose() }
+    // Patch 73: stay on a video page for a moment and its formats are read in the background (the Download button then opens at once)
+    LaunchedEffect(current) {
+        delay(2500)
+        if (ClipMonitor.isDownloadPage(current)) Downloads.prefetch(ctx, current)
+    }
     Box(Modifier.fillMaxSize().statusBarsPadding()) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(4.dp),
@@ -369,8 +384,12 @@ fun BrowserScreen(start: String, onClose: () -> Unit, onDownload: (String) -> Un
                     modifier = Modifier.weight(1f))
                 TextButton(onClick = {
                     val n = Cookies.exportForUrl(ctx, current)
-                    Toast.makeText(ctx, if (n > 0) "Saved $n cookies" else "No cookies found - sign in first",
-                        Toast.LENGTH_LONG).show()
+                    val site = LoginSites.forUrl(current)
+                    Lang.toast(ctx, when {
+                        n == 0 -> "No cookies found - sign in first"
+                        site.canDetect && !Cookies.signedIn(ctx, site) -> "Saved $n cookies, but no ${site.name} login was found - sign in first"
+                        else -> "Saved $n cookies"
+                    }, Toast.LENGTH_LONG).show()
                 }) { Text("🍪 Use login") }
             }
             AndroidView(modifier = Modifier.weight(1f).fillMaxWidth(), factory = { c ->
