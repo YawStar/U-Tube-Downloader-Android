@@ -124,7 +124,7 @@ This tool is intended for **personal use only**. Please respect copyright laws a
 
 <div align="center">
 
-**[⬆ Back to Top](#)**
+**[⬆ Back to Top](#top)**
 
 Made with 💚 by YawHackka
 
