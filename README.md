@@ -9,7 +9,7 @@ Download videos, music, and playlists from YouTube, Facebook, Instagram, TikTok,
 
 
 ![Platform](https://img.shields.io/badge/platform-Android-3DDC84?logo=android&logoColor=white)
-[![Release](https://img.shields.io/github/v/release/YawStar/U-Tube-Downloader?color=f0f0f0&labelColor=555555)](https://github.com/YawStar/U-Tube-Downloader-Android/releases)
+[![Release](https://img.shields.io/github/v/release/YawStar/U-Tube-Downloader-Android?color=f0f0f0&labelColor=555555)](https://github.com/YawStar/U-Tube-Downloader-Android/releases)
 ![Language](https://img.shields.io/badge/language-Kotlin-7F52FF?logo=kotlin&logoColor=white)
 ![License](https://img.shields.io/badge/license-GPL--3.0-blue)
 ![Status](https://img.shields.io/badge/status-active-success)
@@ -111,7 +111,7 @@ If you find this app useful, consider supporting its development:
 
 ## 📄 License
 
-This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details.
+This project is licensed under the GPL-3.0 License — see the [LICENSE](LICENSE) file for details.
 
 ---
 
