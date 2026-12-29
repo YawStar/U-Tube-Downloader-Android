@@ -144,6 +144,8 @@ fun FormatSheet(
                     i.videos.forEach { o -> OptionRow(o, selected === o, true) { selected = o } }
                 }
             } else {
+              // Patch 101: with a large font size the card is taller than the screen - this part scrolls, Download stays visible
+              Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 Text("Post you copied", fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -286,6 +288,7 @@ fun FormatSheet(
                         }
                     }
                 }
+              }
             }
             if (renameDlg && i != null) {
                 var t by remember { mutableStateOf(customName ?: i.title) }

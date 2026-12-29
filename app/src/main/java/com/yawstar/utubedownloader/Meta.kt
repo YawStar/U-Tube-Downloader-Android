@@ -89,7 +89,10 @@ object DlHistory {
         if (files.isEmpty()) return
         val cur = load(ctx).associateBy { it.name }.toMutableMap()
         var changed = false
+        // Patch 101: a file that was removed from the list (but kept on the phone) must not get a history entry again
+        val hidden = DlHidden.names(ctx)
         for (f in files) {
+            if (f.name in hidden) continue
             val old = cur[f.name]
             val url = DlMeta.get(ctx, f.name)?.url?.takeIf { it.isNotBlank() } ?: old?.url ?: ""
             val dur = if (f.durationMs > 0) f.durationMs else old?.durationMs ?: 0L
@@ -102,7 +105,8 @@ object DlHistory {
 
     /** Entries whose file is not on the phone (any more), newest first. */
     @Synchronized fun missing(ctx: Context, files: List<SavedFile>): List<Entry> {
-        val names = files.map { it.name }.toSet()
+        // Patch 101: removed files are never "File not found" (also cleans up entries added before this fix)
+        val names = files.map { it.name }.toSet() + DlHidden.names(ctx)
         return load(ctx).filter { it.name !in names }.sortedByDescending { it.time }
     }
 
