@@ -60,6 +60,7 @@ fun FormatSheet(
     var tries by remember(url) { mutableIntStateOf(0) }
     var info by remember(url) { mutableStateOf<InfoResult?>(null) }
     var err by remember(url) { mutableStateOf<String?>(null) }
+    var askLogin by remember(url) { mutableStateOf(false) }             // Patch 102
     var showAll by remember(url) { mutableStateOf(false) }
     var selected by remember(url) { mutableStateOf<FormatOption?>(null) }
     var customName by remember(url) { mutableStateOf<String?>(again?.name) }   // Patch 52: file name typed with the pencil
@@ -110,7 +111,7 @@ fun FormatSheet(
                 val keep = if (selected === quickDefault) null else selected?.let { s -> full.options.firstOrNull { it.selector == s.selector } }
                 info = full; selected = keep ?: pick(full)
             }
-        } else if (quick == null && failure != null) err = Downloads.explain(failure, url, ctx)
+        } else if (quick == null && failure != null) { askLogin = Downloads.needsSignIn(failure); err = Downloads.explain(failure, url, ctx) }
         loadingMore = false
     }
     val thumb by produceState<ImageBitmap?>(null, info?.thumbnail, preview?.second) {
@@ -177,7 +178,7 @@ fun FormatSheet(
                         Text(e, color = MaterialTheme.colorScheme.error)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = { tries++ }) { Text("Try again") }
-                            TextButton(onClick = onSignIn) { Text("Sign in") }
+                            if (askLogin) TextButton(onClick = onSignIn) { Text("Sign in") }
                         }
                     }
                     i != null -> {

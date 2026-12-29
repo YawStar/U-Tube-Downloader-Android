@@ -88,6 +88,7 @@ class DlItem(val url: String, val option: FormatOption, val client: String?) {
     var thumb: String? = null            // Patch 21: thumbnail link of the video (shown on the Downloading row)
     var speed by mutableStateOf("")      // Patch 21: e.g. 771.00KiB/s
     var rawError: String = ""            // Patch 85: yt-dlp's own error line (the "Copy error" button)
+    var needsLogin = false               // Patch 102: show the Sign in button on the failed row
     var incognito = false                // Patch 94: shown as "Incognito download" in the notification
     var isConvert = false                // Patch 36: a "Convert to H.264" job, not a download
     var onCancel: (() -> Unit)? = null   // Patch 36: stops the ffmpeg process of a convert job
@@ -577,6 +578,16 @@ object Downloads {
     }
 
     /**
+     * Patch 102: a sign-in is asked for only when yt-dlp's error line talks about cookies (its login errors end with
+     * "Use --cookies ..."). Words like "login" alone also turn up when the connection is bad.
+     */
+    fun needsSignIn(e: Exception): Boolean {
+        val msg = e.message ?: ""
+        val line = msg.lines().lastOrNull { it.trim().startsWith("ERROR") } ?: msg.lines().lastOrNull { it.isNotBlank() } ?: ""
+        return line.contains("cookies", true) && !line.contains("proxy", true)
+    }
+
+    /**
      * Patch 69: a short, readable reason for a failed link check / download. [url] makes the text follow the website
      * (Facebook, Instagram, TikTok, X, ... say their own name and the Sign in button opens that website's login);
      * [ctx] lets it say "your login may have expired" when cookies for that website are already saved.
@@ -586,10 +597,7 @@ object Downloads {
         val err = msg.lines().lastOrNull { it.trim().startsWith("ERROR") } ?: msg.lines().lastOrNull { it.isNotBlank() } ?: ""
         val site = LoginSites.forUrl(url)
         val yt = url == null || site === LoginSites.youtube
-        // yt-dlp's own words when a page needs a login: "use --cookies", "logged-in", "login required", "private video", ...
-        val needsLogin = !err.contains("proxy", true) &&
-            listOf("sign in", "not a bot", "--cookies", "logged-in", "logged in", "log in", "login", "private", "authentication")
-                .any { err.contains(it, true) }
+        val needsLogin = needsSignIn(e)
         val hadLogin = ctx != null && Cookies.signedIn(ctx, site)
         return when {
             needsLogin && yt ->
@@ -604,7 +612,7 @@ object Downloads {
             err.contains("Requested format", true) ->
                 "The chosen quality is not offered by ${if (url == null) "the website" else site.name} right now, and the best available one failed too. Tap Retry, or pick another quality / format."
             err.contains("http error 429", true) || err.contains("too many requests", true) || err.contains("rate-limit", true) || err.contains("rate limit", true) ->
-                "The website says there were too many requests (HTTP 429). Wait a few minutes, then tap Retry. Signing in can help."
+                "The website says there were too many requests (HTTP 429). Wait a few minutes, then tap Retry."
             err.contains("http error 404", true) || err.contains("has been removed", true) || err.contains("been deleted", true) || err.contains("does not exist", true) ||
                 err.contains("video unavailable", true) || err.contains("is not available", true) || err.contains("content isn't available", true) ->
                 "This video is unavailable - it may be removed, deleted or private. Open the link in a browser to check."
@@ -621,7 +629,7 @@ object Downloads {
             err.contains("unable to extract", true) || err.contains("unable to find", true) ->
                 "yt-dlp could not read this page - the website probably changed. Update the engine (Settings > Updating), then tap Retry."
             err.contains("http error 403", true) || err.contains("forbidden", true) ->
-                "The website refused the request (HTTP 403). Update the engine (Settings > Updating), sign in, and try again with VPN turned off (or on)."
+                "The website refused the request (HTTP 403). Update the engine (Settings > Updating) and try again with VPN turned off (or on)."
             err.contains("postprocessing", true) || err.contains("ffmpeg", true) ->
                 "The video was downloaded but merging / converting it failed (ffmpeg). Tap Retry, or pick another quality / format."
             err.contains("JavaScript runtime", true) ->
@@ -631,8 +639,8 @@ object Downloads {
             err.contains("Precondition", true) ->
                 "yt-dlp is outdated. Tap Home > Update engine, wait for it to finish, then retry."
             err.contains("No video formats", true) || err.contains("No video found", true) ->
-                if (yt) "No video formats found. Turn off VPN, or sign in / the video may be private."
-                else "No video found. If the post is not public, tap Sign in (${site.name}); also open the link in a browser to check it still exists, and turn off VPN."
+                if (yt) "No video formats found. Turn off VPN and try again; the video may be private."
+                else "No video found. Open the link in a browser to check it still exists, then turn off VPN and tap Retry."
             listOf("unable to download", "timed out", "timeout", "connection reset", "connection refused", "unable to resolve", "name or service not known",
                 "network is unreachable", "name resolution", "ssl", "eof occurred", "connection aborted", "remote end closed").any { err.contains(it, true) } ->
                 "Network problem: the website could not be reached or the connection dropped. Check your internet (turn VPN / proxy off if it is slow), then tap Retry."
@@ -855,6 +863,7 @@ object Downloads {
                         return@launch
                     }
                     item.rawError = raw
+                    item.needsLogin = needsSignIn(e)
                     item.failed = true; item.status = "Failed: " + explain(e, url, app)
                 }
             } finally {

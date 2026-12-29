@@ -130,6 +130,7 @@ fun PlaylistScreen(url: String, onClose: () -> Unit, onSignIn: () -> Unit, onSta
     var tries by remember(url) { mutableIntStateOf(0) }
     var result by remember(url) { mutableStateOf<PlResult?>(null) }
     var err by remember(url) { mutableStateOf<String?>(null) }
+    var askLogin by remember { mutableStateOf(false) }      // Patch 102
     var picked by remember(url) { mutableStateOf(emptySet<String>()) }       // links of the ticked videos
     var audio by remember { mutableStateOf(Prefs.lastType(ctx) == "audio") }
     var vq by remember { mutableIntStateOf(720) }
@@ -140,7 +141,7 @@ fun PlaylistScreen(url: String, onClose: () -> Unit, onSignIn: () -> Unit, onSta
         try {
             val r = Downloads.fetchPlaylist(ctx, url)
             result = r; picked = r.entries.map { it.url }.toSet()
-        } catch (e: Exception) { err = Downloads.explain(e, url, ctx) }
+        } catch (e: Exception) { askLogin = Downloads.needsSignIn(e); err = Downloads.explain(e, url, ctx) }
     }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -160,7 +161,7 @@ fun PlaylistScreen(url: String, onClose: () -> Unit, onSignIn: () -> Unit, onSta
                         Text(err!!, color = MaterialTheme.colorScheme.error)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = { tries++ }) { Text("Try again") }
-                            TextButton(onClick = onSignIn) { Text("Sign in") }
+                            if (askLogin) TextButton(onClick = onSignIn) { Text("Sign in") }
                         }
                     }
                     r == null -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {

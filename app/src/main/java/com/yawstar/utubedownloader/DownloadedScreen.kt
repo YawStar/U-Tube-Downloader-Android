@@ -242,7 +242,7 @@ private fun ActiveRow(d: DlItem, onSignIn: (String?) -> Unit, onRetry: (DlItem) 
                 else LinearProgressIndicator(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)))
             } else {
                 Row {
-                    if (d.failed && listOf("signed in", "authentication", "log in", "login").any { d.status.contains(it, true) })
+                    if (d.failed && d.needsLogin)
                         TextButton(onClick = { onSignIn(d.url) }) { Text("Sign in") }
                     // Patch 95: Retry opens the download card again (with the earlier choices) so that anything can be changed first
                     if ((d.failed || d.cancelled) && !d.isConvert) TextButton(onClick = { onRetry(d) }) { Text("Retry") }

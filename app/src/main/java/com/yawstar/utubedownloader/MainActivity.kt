@@ -218,7 +218,7 @@ fun AppRoot(shared: String) {
                     alwaysShowLabel = Prefs.labelMode == "always",
                     label = if (Prefs.labelMode == "never") null else ({ Text("Home", fontWeight = if (tab == 0) FontWeight.Bold else FontWeight.Normal) }))
                 NavigationBarItem(selected = tab == 1, onClick = { tab = 1 },
-                    icon = { Icon(if (tab == 1) AppIcons.DownloadFilled else AppIcons.DownloadOutlined, contentDescription = null) },
+                    icon = { DownloadsTabIcon(tab == 1) },
                     alwaysShowLabel = Prefs.labelMode == "always",
                     label = if (Prefs.labelMode == "never") null else ({ Text("Downloads", fontWeight = if (tab == 1) FontWeight.Bold else FontWeight.Normal) }))
                 NavigationBarItem(selected = tab == 2, onClick = { tab = 2 },
@@ -457,4 +457,14 @@ internal fun blockAppLink(view: WebView?, url: String): Boolean {
         } catch (_: Exception) { }
     }
     return true
+}
+
+/** Patch 102: the Downloads tab icon, with the number of downloads that are running or waiting. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun DownloadsTabIcon(selected: Boolean) {
+    val count = Downloads.items.count { it.running }
+    androidx.compose.material3.BadgedBox(badge = { if (count > 0) androidx.compose.material3.Badge { Text("$count") } }) {
+        Icon(if (selected) AppIcons.DownloadFilled else AppIcons.DownloadOutlined, contentDescription = null)
+    }
 }
