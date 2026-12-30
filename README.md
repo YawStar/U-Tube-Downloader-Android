@@ -19,6 +19,8 @@ Download videos, music, and playlists from YouTube, Facebook, Instagram, TikTok,
 
 ---
 
+<a id="table-of-contents"></a>
+
 ## 📑 Table of Contents
 
 - [Download & Installation](#download--installation)
@@ -39,6 +41,8 @@ Download videos, music, and playlists from YouTube, Facebook, Instagram, TikTok,
 - [Disclaimer](#disclaimer)
 
 ---
+
+<a id="download--installation"></a>
 
 ## ⬇️ Download & Installation
 
@@ -65,6 +69,8 @@ To update, simply download the newer APK (same architecture) and install it over
 
 ---
 
+<a id="system-requirements"></a>
+
 ## 📱 System Requirements
 
 - **Android:** 10 (API 29) or later — Android 9 and below are **not supported**
@@ -77,6 +83,8 @@ To update, simply download the newer APK (same architecture) and install it over
 
 ---
 
+<a id="screenshots"></a>
+
 ## 📸 Screenshots
 
 | Home & Quick Access | Format & Download Options | Downloading |
@@ -84,6 +92,8 @@ To update, simply download the newer APK (same architecture) and install it over
 | ![Home & Quick Access](.github/images/screenshots/Main.jpg) | ![Format & Download Options](.github/images/screenshots/Download_Options.jpg) | ![Downloading](.github/images/screenshots/Downloading.jpg) |
 
 ---
+
+<a id="how-to-use"></a>
 
 ## 🚀 How to Use
 
@@ -94,6 +104,8 @@ To update, simply download the newer APK (same architecture) and install it over
 5. **Find your files** in `Download/YS-UTD/Video`, `Download/YS-UTD/Audio`, or `Download/YS-UTD/Image` (or your custom folder), and manage them from the Downloaded list.
 
 ---
+
+<a id="key-features"></a>
 
 ## 🌟 Key Features
 
@@ -137,6 +149,8 @@ To update, simply download the newer APK (same architecture) and install it over
 
 ---
 
+<a id="permissions--privacy"></a>
+
 ## 🔐 Permissions & Privacy
 
 The app only asks for permissions that its download features need:
@@ -157,6 +171,8 @@ The app only asks for permissions that its download features need:
 - When reporting a bug, remove cookies, private links, and other personal data from any log or screenshot before posting it.
 
 ---
+
+<a id="faq--troubleshooting"></a>
 
 ## ❓ FAQ / Troubleshooting
 
@@ -183,6 +199,8 @@ By default in `Download/YS-UTD/Video`, `Download/YS-UTD/Audio`, and `Download/YS
 
 ---
 
+<a id="tech-stack--versioning"></a>
+
 ## 🛠️ Tech Stack & Versioning
 
 - **Language & UI:** Kotlin, Jetpack Compose & Material 3 (Material You), Android WebView
@@ -193,6 +211,8 @@ By default in `Download/YS-UTD/Video`, `Download/YS-UTD/Audio`, and `Download/YS
 - **Versioning:** Managed centrally via `version.properties` (`VERSION_NAME=MAJOR.MINOR.PATCH`, with `versionCode` calculated automatically)
 
 ---
+
+<a id="build-from-source"></a>
 
 ## 🔨 Build from Source
 
@@ -212,6 +232,8 @@ By default in `Download/YS-UTD/Video`, `Download/YS-UTD/Audio`, and `Download/YS
 5. For a release build, configure your own signing key in Android Studio (**Build → Generate Signed App Bundle / APK**). Release builds are minified and resource-shrunk, and produce one APK per ABI plus a universal APK.
 
 ---
+
+<a id="project-structure"></a>
 
 ## 📁 Project Structure
 
@@ -235,11 +257,15 @@ By default in `Download/YS-UTD/Video`, `Download/YS-UTD/Audio`, and `Download/YS
 
 ---
 
+<a id="changelog"></a>
+
 ## 📝 Changelog
 
 See [CHANGELOG.md](CHANGELOG.md) for the full version history, and the [Releases](https://github.com/YawStar/U-Tube-Downloader-Android/releases) page for downloadable builds.
 
 ---
+
+<a id="contributing"></a>
 
 ## 🤝 Contributing
 
@@ -248,6 +274,8 @@ See [CHANGELOG.md](CHANGELOG.md) for the full version history, and the [Releases
 - **Translations:** Help with translations is welcome.
 
 ---
+
+<a id="support-the-developer"></a>
 
 ## 💖 Support the Developer
 
@@ -261,6 +289,8 @@ If you find this app useful, consider supporting its development:
 
 ---
 
+<a id="credits"></a>
+
 ## 🙏 Credits
 
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp) — the download engine
@@ -271,11 +301,15 @@ If you find this app useful, consider supporting its development:
 
 ---
 
+<a id="license"></a>
+
 ## 📄 License
 
 This project is licensed under the GPL-3.0 License — see the [LICENSE](LICENSE) file for details.
 
 ---
+
+<a id="disclaimer"></a>
 
 ## ⚠️ Disclaimer
 
