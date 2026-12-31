@@ -365,6 +365,9 @@ fun HomeScreen(onOpen: (String) -> Unit, onUrl: (String) -> Unit, onSearch: () -
     }
 }
 
+/** Patch 104: what the in-app browser remembers while it is open. */
+private class BrowserState { var mode = 1; var retries = 0; var ownUa = false }
+
 @Composable
 fun BrowserScreen(start: String, onClose: () -> Unit, onDownload: (String) -> Unit) {
     val ctx = LocalContext.current
@@ -376,11 +379,36 @@ fun BrowserScreen(start: String, onClose: () -> Unit, onDownload: (String) -> Un
     LaunchedEffect(current) { if (!focused) field = androidx.compose.ui.text.input.TextFieldValue(current) }
     // Patch 103: Facebook shows an empty white page to a browser that looks like Chrome, and works with the WebView's own
     // identity (the same choice as its login page); every other site keeps the Chrome-like identity.
-    var ownUa = false      // true = the WebView's own identity is in use (Facebook)
+    // Patch 104: the browser type, the same three as the login page of Settings > Account: 0 = the WebView's own identity,
+    // 1 = Chrome-like (phone), 2 = desktop site. A page that stays blank is tried again with the next type (twice at most).
+    val st = remember { BrowserState() }
+    fun applyMode(w: WebView) {
+        val d = WebSettings.getDefaultUserAgent(ctx)
+        w.settings.userAgentString = when (st.mode) {
+            0 -> d
+            1 -> chromeMobileUa(d)
+            else -> "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36"
+        }
+        w.settings.useWideViewPort = st.mode != 0        // as before for the Chrome-like / desktop types; the WebView's own type uses the page's phone layout
+        w.settings.loadWithOverviewMode = st.mode != 0
+    }
     fun setUa(w: WebView, url: String) {
-        val own = WebSettings.getDefaultUserAgent(ctx)
-        ownUa = !LoginSites.forUrl(url).chromeUa
-        w.settings.userAgentString = if (ownUa) own else chromeMobileUa(own)
+        st.ownUa = !LoginSites.forUrl(url).chromeUa      // Facebook: the WebView's own identity
+        st.mode = if (st.ownUa) 0 else 1
+        st.retries = 0
+        applyMode(w)
+    }
+    fun checkBlank(w: WebView) {
+        w.evaluateJavascript("(function(){var b=document.body;return b?b.innerText.trim().length+'|'+document.querySelectorAll('input,img,video').length:'none';})()") { r ->
+            val blank = r == null || r == "null" || r == "\"none\"" || r == "\"0|0\""
+            AppLog.add("BROWSER", "page check mode ${st.mode} -> $r")
+            if (blank && st.retries < 2) {
+                st.retries++; st.mode = (st.mode + 1) % 3
+                applyMode(w)
+                AppLog.add("BROWSER", "page is blank -> retry with browser type ${st.mode}")
+                w.reload()
+            }
+        }
     }
     fun go(input: String) {
         val t = input.trim()
@@ -439,8 +467,6 @@ fun BrowserScreen(start: String, onClose: () -> Unit, onDownload: (String) -> Un
                     settings.databaseEnabled = true
                     settings.javaScriptCanOpenWindowsAutomatically = true
                     settings.mediaPlaybackRequiresUserGesture = false
-                    settings.useWideViewPort = true
-                    settings.loadWithOverviewMode = true
                     settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                     // Google blocks sign-in inside "wv" WebViews; present as a normal mobile browser.
                     setUa(this, start)
@@ -455,6 +481,10 @@ fun BrowserScreen(start: String, onClose: () -> Unit, onDownload: (String) -> Un
                         }
                         override fun onPageFinished(view: WebView?, url: String?) {
                             CookieManager.getInstance().flush()
+                            // Patch 104: a page of Facebook / Instagram ... that finished but shows nothing is tried with the next browser type
+                            val host = Uri.parse(url ?: "").host?.lowercase() ?: ""
+                            if (view != null && host.isNotEmpty() && !host.contains("youtube") && !host.contains("google"))
+                                view.postDelayed({ checkBlank(view) }, 2500)
                         }
                         // Sites like TikTok / Facebook try to open their own app (snssdk1180://, fb://, intent://...).
                         // A WebView can't open those and shows "ERR_UNKNOWN_URL_SCHEME", so stay in the page instead.
@@ -463,7 +493,7 @@ fun BrowserScreen(start: String, onClose: () -> Unit, onDownload: (String) -> Un
                             if (blockAppLink(view, url)) return true
                             // Patch 103: going to / leaving Facebook (a link, a redirect) changes the browser identity, then the page is loaded again
                             if (view != null && (url.startsWith("http://") || url.startsWith("https://")) &&
-                                (!LoginSites.forUrl(url).chromeUa) != ownUa) { setUa(view, url); view.loadUrl(url); return true }
+                                (!LoginSites.forUrl(url).chromeUa) != st.ownUa) { setUa(view, url); view.loadUrl(url); return true }
                             return false
                         }
                     }
