@@ -54,6 +54,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.view.WindowCompat
@@ -375,6 +376,7 @@ fun BrowserScreen(start: String, onClose: () -> Unit, onDownload: (String) -> Un
     var wv by remember { mutableStateOf<WebView?>(null) }
     var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(start)) }
     var focused by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     LaunchedEffect(current) { if (!focused) field = androidx.compose.ui.text.input.TextFieldValue(current) }
     // Patch 103: Facebook shows an empty white page to a browser that looks like Chrome, and works with the WebView's own
@@ -459,13 +461,43 @@ fun BrowserScreen(start: String, onClose: () -> Unit, onDownload: (String) -> Un
                         else -> "Saved $n cookies"
                     }, Toast.LENGTH_LONG).show()
                 }) { Text("🍪 Use login") }
+                // Patch 105: ⋮ menu like the login page of Settings > Account (Reload / Switch browser type / Copy link / Open in browser)
+                Box {
+                    TextButton(onClick = { menuOpen = true }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("⋮", fontSize = 20.sp) }
+                    androidx.compose.material3.DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        androidx.compose.material3.DropdownMenuItem(text = { Text("Reload") },
+                            onClick = { menuOpen = false; wv?.reload() })
+                        androidx.compose.material3.DropdownMenuItem(text = { Text("Switch browser type") }, onClick = {
+                            menuOpen = false
+                            wv?.let { w ->
+                                st.mode = (st.mode + 1) % 3; applyMode(w)
+                                Lang.toast(ctx, "Browser type: " + listOf("WebView", "Chrome-like", "Desktop site")[st.mode], Toast.LENGTH_SHORT).show()
+                                w.reload()
+                            }
+                        })
+                        androidx.compose.material3.DropdownMenuItem(text = { Text("Copy link") }, onClick = {
+                            menuOpen = false
+                            (ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                                .setPrimaryClip(android.content.ClipData.newPlainText("link", current))
+                            Lang.toast(ctx, "Link copied", Toast.LENGTH_SHORT).show()
+                        })
+                        androidx.compose.material3.DropdownMenuItem(text = { Text("Open in browser") }, onClick = {
+                            menuOpen = false
+                            try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(current)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                            catch (_: Exception) { Lang.toast(ctx, "No browser found", Toast.LENGTH_SHORT).show() }
+                        })
+                    }
+                }
             }
-            AndroidView(modifier = Modifier.weight(1f).fillMaxWidth(), factory = { c ->
+            AndroidView(modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds(), factory = { c ->
                 WebView(c).apply {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     settings.databaseEnabled = true
                     settings.javaScriptCanOpenWindowsAutomatically = true
+                    settings.cacheMode = WebSettings.LOAD_DEFAULT          // Patch 105: the same settings as the login page
+                    settings.setGeolocationEnabled(true)
+                    settings.safeBrowsingEnabled = true
                     settings.mediaPlaybackRequiresUserGesture = false
                     settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                     // Google blocks sign-in inside "wv" WebViews; present as a normal mobile browser.
@@ -474,8 +506,29 @@ fun BrowserScreen(start: String, onClose: () -> Unit, onDownload: (String) -> Un
                     val thisWebView = this
                     CookieManager.getInstance().setAcceptCookie(true)
                     CookieManager.getInstance().setAcceptThirdPartyCookies(thisWebView, true)
-                    webChromeClient = WebChromeClient()
+                    webChromeClient = object : WebChromeClient() {
+                        override fun onConsoleMessage(m: android.webkit.ConsoleMessage?): Boolean {
+                            if (m != null && m.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR)
+                                AppLog.add("BROWSER", "page script error: " + m.message().take(160) + " @" + (m.sourceId() ?: "").takeLast(60) + ":" + m.lineNumber())
+                            return super.onConsoleMessage(m)
+                        }
+                    }
                     webViewClient = object : WebViewClient() {
+                        override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                            AppLog.add("BROWSER", "loading " + (url ?: "").take(120) + " (type ${st.mode})")
+                        }
+                        override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: android.webkit.WebResourceError?) {
+                            if (request?.isForMainFrame == true)
+                                AppLog.add("BROWSER", "error ${error?.errorCode} ${error?.description} @ " + (request.url?.toString() ?: "").take(120))
+                        }
+                        override fun onReceivedHttpError(view: WebView?, request: WebResourceRequest?, resp: android.webkit.WebResourceResponse?) {
+                            if (request?.isForMainFrame == true)
+                                AppLog.add("BROWSER", "HTTP ${resp?.statusCode} @ " + (request.url?.toString() ?: "").take(120))
+                        }
+                        override fun onRenderProcessGone(view: WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
+                            AppLog.add("BROWSER", "the page's render process stopped (crash = ${detail?.didCrash()})")
+                            return true
+                        }
                         override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                             url?.let { current = it }
                         }
