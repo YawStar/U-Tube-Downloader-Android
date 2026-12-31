@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.input.ImeAction
@@ -150,7 +151,7 @@ private fun extractUrl(s: String) = Regex("https?://\\S+").find(s)?.value
 private class Site(val name: String, val url: String, val logo: Int)
 private val sites = listOf(
     Site("YouTube", "https://m.youtube.com", R.drawable.logo_youtube),
-    Site("Facebook", "https://m.facebook.com", R.drawable.logo_facebook),
+    Site("Facebook", "https://www.facebook.com", R.drawable.logo_facebook),
     Site("X", "https://x.com", R.drawable.logo_x),
     Site("Instagram", "https://www.instagram.com", R.drawable.logo_instagram),
     Site("TikTok", "https://www.tiktok.com", R.drawable.logo_tiktok),
@@ -369,6 +370,32 @@ fun BrowserScreen(start: String, onClose: () -> Unit, onDownload: (String) -> Un
     val ctx = LocalContext.current
     var current by remember { mutableStateOf(start) }
     var wv by remember { mutableStateOf<WebView?>(null) }
+    var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(start)) }
+    var focused by remember { mutableStateOf(false) }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    LaunchedEffect(current) { if (!focused) field = androidx.compose.ui.text.input.TextFieldValue(current) }
+    // Patch 103: Facebook shows an empty white page to a browser that looks like Chrome, and works with the WebView's own
+    // identity (the same choice as its login page); every other site keeps the Chrome-like identity.
+    var ownUa = false      // true = the WebView's own identity is in use (Facebook)
+    fun setUa(w: WebView, url: String) {
+        val own = WebSettings.getDefaultUserAgent(ctx)
+        ownUa = !LoginSites.forUrl(url).chromeUa
+        w.settings.userAgentString = if (ownUa) own else chromeMobileUa(own)
+    }
+    fun go(input: String) {
+        val t = input.trim()
+        if (t.isEmpty()) return
+        val host = Uri.parse(current).host?.lowercase() ?: ""
+        val url = when {
+            t.startsWith("http://", true) || t.startsWith("https://", true) -> t
+            t.contains(' ') || !t.contains('.') ->
+                if (host.contains("youtube")) "https://m.youtube.com/results?search_query=" + Uri.encode(t)
+                else "https://www.google.com/search?q=" + Uri.encode(t)
+            else -> "https://$t"
+        }
+        wv?.let { setUa(it, url); it.loadUrl(url) }
+        focusManager.clearFocus()
+    }
     BackHandler { if (wv?.canGoBack() == true) wv?.goBack() else onClose() }
     // Patch 73: stay on a video page for a moment and its formats are read in the background (the Download button then opens at once)
     LaunchedEffect(current) {
@@ -380,8 +407,21 @@ fun BrowserScreen(start: String, onClose: () -> Unit, onDownload: (String) -> Un
             Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onClose) { Text("✕") }
-                Text(current, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp,
-                    modifier = Modifier.weight(1f))
+                // Patch 103: a real address bar - type a web address or words to search, then press Go on the keyboard
+                androidx.compose.foundation.text.BasicTextField(
+                    value = field, onValueChange = { field = it }, singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go, keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri),
+                    keyboardActions = KeyboardActions(onGo = { go(field.text) }),
+                    modifier = Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(20.dp))
+                        .background(MaterialTheme.colorScheme.surface).padding(horizontal = 14.dp)
+                        .onFocusChanged {
+                            focused = it.isFocused
+                            field = if (it.isFocused) field.copy(selection = androidx.compose.ui.text.TextRange(0, field.text.length))
+                                    else androidx.compose.ui.text.input.TextFieldValue(current)
+                        },
+                    decorationBox = { inner -> Box(Modifier.fillMaxHeight(), contentAlignment = Alignment.CenterStart) { inner() } })
                 TextButton(onClick = {
                     val n = Cookies.exportForUrl(ctx, current)
                     val site = LoginSites.forUrl(current)
@@ -403,7 +443,7 @@ fun BrowserScreen(start: String, onClose: () -> Unit, onDownload: (String) -> Un
                     settings.loadWithOverviewMode = true
                     settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                     // Google blocks sign-in inside "wv" WebViews; present as a normal mobile browser.
-                    settings.userAgentString = chromeMobileUa(settings.userAgentString)
+                    setUa(this, start)
                     // Facebook / TikTok need cookies (also third-party ones) to load; otherwise they stay blank.
                     val thisWebView = this
                     CookieManager.getInstance().setAcceptCookie(true)
@@ -420,7 +460,11 @@ fun BrowserScreen(start: String, onClose: () -> Unit, onDownload: (String) -> Un
                         // A WebView can't open those and shows "ERR_UNKNOWN_URL_SCHEME", so stay in the page instead.
                         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                             val url = request?.url?.toString() ?: return false
-                            return blockAppLink(view, url)
+                            if (blockAppLink(view, url)) return true
+                            // Patch 103: going to / leaving Facebook (a link, a redirect) changes the browser identity, then the page is loaded again
+                            if (view != null && (url.startsWith("http://") || url.startsWith("https://")) &&
+                                (!LoginSites.forUrl(url).chromeUa) != ownUa) { setUa(view, url); view.loadUrl(url); return true }
+                            return false
                         }
                     }
                     loadUrl(start); wv = this
