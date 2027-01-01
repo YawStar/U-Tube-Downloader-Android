@@ -184,9 +184,12 @@ private fun GoneRow(e: DlHistory.Entry, selecting: Boolean, checked: Boolean, on
         Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(e.name.substringBeforeLast('.'), maxLines = 2, overflow = TextOverflow.Ellipsis,
                 fontSize = 15.sp, lineHeight = 20.sp, color = muted)
+            // Patch 109: Modify download card (Settings > General) applies here too (no duration: the file is gone)
+            val info = Prefs.cardInfo
             val line = listOfNotNull(
-                if (e.size > 0) fmtSize(e.size).ifEmpty { null } else null,
-                if (e.time > 0) dateText(e.time) else null,
+                if ((info and 2) != 0 && e.size > 0) fmtSize(e.size).ifEmpty { null } else null,
+                if ((info and 4) != 0 && e.time > 0) dateText(e.time) else null,
+                if ((info and 8) != 0) e.name.substringAfterLast('.', "").uppercase().ifEmpty { null } else null,
             ).joinToString("  |  ")
             Text("File not found", fontSize = 12.sp, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Medium)
             if (line.isNotEmpty()) Text(line, fontSize = 12.sp, color = muted)
