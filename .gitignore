@@ -30,6 +30,7 @@ app/build/intermediates
 # Signing keys and secrets - NEVER commit these
 *.jks
 *.keystore
+*.psw
 keystore.properties
 google-services.json
 
