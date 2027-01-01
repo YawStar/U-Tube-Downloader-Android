@@ -183,6 +183,9 @@ fun AppRoot(shared: String) {
     var updList by remember { mutableStateOf(false) }
     var updNotes by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { AppUpdate.checkOnStart(ctx, appVersion) }
+    // Patch 111: Android 8/9 save straight into the Download folder, so the storage permission is asked once
+    val legacyPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { Downloads.savedVersion++ }
+    LaunchedEffect(Unit) { if (LegacyStorage.active && !Downloads.hasMediaAccess(ctx)) legacyPerm.launch(Downloads.mediaPermissions()) }
 
     // Clipboard monitor: Android lets an app read the clipboard only while its window has focus.
     val focused = LocalWindowInfo.current.isWindowFocused

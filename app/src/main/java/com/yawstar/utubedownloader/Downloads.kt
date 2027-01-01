@@ -109,7 +109,8 @@ class Cmd(val req: YoutubeDLRequest, private val url: String) {
 
 class SavedFile(
     val name: String, val uri: Uri, val audio: Boolean,
-    val size: Long = 0, val durationMs: Long = 0, val added: Long = 0
+    val size: Long = 0, val durationMs: Long = 0, val added: Long = 0,
+    val path: String? = null      // Patch 111: Android 8/9 - the real file (LegacyStorage); null on Android 10+
 )
 
 object Downloads {
@@ -745,6 +746,9 @@ object Downloads {
                 engineLock.withLock { }
                 item.status = "Starting..."
                 if (!online(app)) throw Exception("ERROR: no internet connection")      // Patch 85
+                if (LegacyStorage.active && !hasMediaAccess(app)) {      // Patch 111: Android 8/9 need the storage permission to save
+                    item.failed = true; item.status = "Failed: Allow storage access first (Downloaded > Allow access), then tap Retry."; return@launch
+                }
                 storageProblem(app, tmp, opt)?.let { item.failed = true; item.status = "Failed: $it"; return@launch }
                 val ru = Prefs.cleanUrl(app, url); val cmd = Cmd(YoutubeDLRequest(ru), ru)
                 // Patch 52: a name typed with the pencil of the download card replaces the filename template (% is escaped for yt-dlp)
@@ -1088,6 +1092,10 @@ object Downloads {
             val target = if (f.extension.lowercase() in imageExts) Prefs.imagePath(app) else rel
             val mime = when (f.extension.lowercase()) { "jpg", "jpeg" -> "image/jpeg"; "png" -> "image/png"; "webp" -> "image/webp"
                 else -> "application/octet-stream" }   // an unknown type keeps the file name as it is (no ".txt" added)
+            if (LegacyStorage.active) {      // Patch 111: Android 8/9
+                LegacyStorage.copyIn(app, f, target, mime.takeIf { it != "application/octet-stream" }, false)?.let { AppLog.add("RESULT", "saved extra file: $target/${it.name}") }
+                return@forEach
+            }
             val cv = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, f.name)
                 put(MediaStore.MediaColumns.MIME_TYPE, mime)
@@ -1124,6 +1132,11 @@ object Downloads {
         val base = over?.first ?: if (audio) Prefs.audioBase(ctx) else Prefs.videoBase(ctx)
         val relRoot = if (over != null) Prefs.relPath(over.first, over.second) else if (audio) Prefs.audioPath(ctx) else Prefs.videoPath(ctx)
         val rel = if (sub.isEmpty()) relRoot else "$relRoot/$sub"
+        if (LegacyStorage.active) {      // Patch 111: Android 8/9 - the file goes straight into the folder
+            LegacyStorage.copyIn(ctx, f, rel, mime, Prefs.mtime(ctx)) ?: return false
+            Prefs.addKnownDir(ctx, "${if (base == "Download") "D" else if (audio) "A" else "V"}|$relRoot|${if (audio) "a" else "v"}")
+            return true
+        }
         val cv = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, f.name)
             put(MediaStore.MediaColumns.MIME_TYPE, mime)
@@ -1189,6 +1202,11 @@ object Downloads {
             if (rel.startsWith("Movies/YawStar") || rel.startsWith("Music/YawStar") || rel.trimEnd('/') == "Download/YS-UTD") continue
             targets.add(Triple(parts[0], rel, parts[2] == "a"))
         }
+        if (LegacyStorage.active) {      // Patch 111: Android 8/9 - read the folders
+            val hiddenL = DlIncog.names(ctx)
+            return LegacyStorage.list(ctx, targets.map { it.second to it.third }).filter { it.second.name !in hiddenL }
+                .sortedByDescending { it.first }.map { it.second }
+        }
         for ((k, rel, audio) in targets) {
             // the Video / Audio collection first: with the media permission it also shows files of an earlier install
             // (Clear data / reinstall), and its uri gives thumbnails and playback for them; the Downloads collection after it
@@ -1230,6 +1248,7 @@ object Downloads {
     /** Patch 57: permissions that let the app see media files it does not own (files saved before Clear data / reinstall). */
     fun mediaPermissions(): Array<String> =
         if (android.os.Build.VERSION.SDK_INT >= 33) arrayOf(android.Manifest.permission.READ_MEDIA_VIDEO, android.Manifest.permission.READ_MEDIA_AUDIO)
+        else if (android.os.Build.VERSION.SDK_INT < 29) arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE, android.Manifest.permission.WRITE_EXTERNAL_STORAGE)   // Patch 111
         else arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE)
 
     fun hasMediaAccess(ctx: Context): Boolean =
@@ -1242,7 +1261,8 @@ object Downloads {
     }
 
     fun delete(ctx: Context, f: SavedFile): Boolean {
-        val ok = try { ctx.contentResolver.delete(f.uri, null, null) > 0 } catch (e: Exception) { false }
+        val ok = if (f.path != null) LegacyStorage.delete(ctx, f)
+            else try { ctx.contentResolver.delete(f.uri, null, null) > 0 } catch (e: Exception) { false }
         if (ok) try { thumbFile(ctx, f.name).delete() } catch (_: Exception) {}
         if (ok) DlMeta.remove(ctx, f.name)
         if (ok) DlHistory.remove(ctx, f.name)
@@ -1250,7 +1270,7 @@ object Downloads {
     }
 
     /** Patch 46: full path of a saved file, e.g. /storage/emulated/0/Download/YS-UTD/name.mp4 (for Details > Location). */
-    fun locationOf(ctx: Context, f: SavedFile): String = try {
+    fun locationOf(ctx: Context, f: SavedFile): String = f.path ?: try {
         ctx.contentResolver.query(f.uri, arrayOf(MediaStore.MediaColumns.RELATIVE_PATH), null, null, null)?.use { c ->
             if (c.moveToFirst()) android.os.Environment.getExternalStorageDirectory().absolutePath + "/" + (c.getString(0) ?: "") + f.name
             else null
@@ -1265,7 +1285,8 @@ object Downloads {
         val cv = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, if (ext.isEmpty()) clean else "$clean.$ext")
         }
-        val ok = try { ctx.contentResolver.update(f.uri, cv, null, null) > 0 } catch (e: Exception) { false }
+        val ok = if (f.path != null) LegacyStorage.rename(ctx, f, if (ext.isEmpty()) clean else "$clean.$ext")
+            else try { ctx.contentResolver.update(f.uri, cv, null, null) > 0 } catch (e: Exception) { false }
         if (ok) try {
             thumbFile(ctx, f.name).renameTo(thumbFile(ctx, if (ext.isEmpty()) clean else "$clean.$ext"))
         } catch (_: Exception) {}

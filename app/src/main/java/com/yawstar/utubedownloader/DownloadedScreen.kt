@@ -94,7 +94,7 @@ private fun loadThumb(ctx: Context, f: SavedFile): ImageBitmap? {
         if (tf.exists()) BitmapFactory.decodeFile(tf.absolutePath, BitmapFactory.Options().apply { inSampleSize = 2 })
             ?.let { return it.asImageBitmap() }
     } catch (_: Throwable) {}
-    try { return ctx.contentResolver.loadThumbnail(f.uri, Size(240, 240), null).asImageBitmap() } catch (_: Throwable) {}
+    if (android.os.Build.VERSION.SDK_INT >= 29) try { return ctx.contentResolver.loadThumbnail(f.uri, Size(240, 240), null).asImageBitmap() } catch (_: Throwable) {}
     if (f.audio) return null
     val r = MediaMetadataRetriever()
     return try {

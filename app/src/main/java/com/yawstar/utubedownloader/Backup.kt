@@ -111,6 +111,12 @@ object Backup {
         return try {
             val stamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
             val name = "YawStar_Backup" + (if (auto) "_auto" else "") + "_$stamp.json"
+            if (LegacyStorage.active) {      // Patch 111: Android 8/9
+                val err = LegacyStorage.writeText(REL_PATH, name, build(ctx, mask))
+                if (err != null) return Res(false, err)
+                AppLog.add("BACKUP", "saved $REL_PATH/$name (categories $mask)")
+                return Res(true, "Backup saved: $REL_PATH/$name")
+            }
             val cv = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, name)
                 put(MediaStore.MediaColumns.MIME_TYPE, "application/json")

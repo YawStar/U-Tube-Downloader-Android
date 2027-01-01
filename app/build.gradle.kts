@@ -21,7 +21,7 @@ android {
     compileSdk = 34
     defaultConfig {
         applicationId = "com.yawstar.utubedownloader"
-        minSdk = 29
+        minSdk = 26
         targetSdk = 34
         versionCode = appVersionCode
         versionName = appVersionName
