@@ -328,7 +328,8 @@ private fun LanguageSheet(onDismiss: () -> Unit) {
                 }
             }
         }
-    }
+            Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))      // Patch 112: keep clear of the Home / Back / Menu buttons
+        }
 }
 
 @Composable

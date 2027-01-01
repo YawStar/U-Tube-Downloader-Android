@@ -543,6 +543,7 @@ fun DownloadsScreen(onSignIn: (String?) -> Unit, onRedownload: (String) -> Unit 
             SheetItem(Icons.Outlined.Share, "Share") { menuFor = null; shareFile(ctx, f) }
             SheetItem(Icons.Outlined.Delete, "Remove") { menuFor = null; confirmDelete = listOf(f) }
             Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))      // Patch 112: keep clear of the Home / Back / Menu buttons
         }
     }
 
@@ -581,6 +582,7 @@ fun DownloadsScreen(onSignIn: (String?) -> Unit, onRedownload: (String) -> Unit 
                 gone = gone.filter { it.name != e.name }
             }
             Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))      // Patch 112: keep clear of the Home / Back / Menu buttons
         }
     }
 

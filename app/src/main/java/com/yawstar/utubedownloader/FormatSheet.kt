@@ -132,7 +132,7 @@ fun FormatSheet(
         Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(4.dp)) {
             if ((i == null && e == null) || loadingMore) LoadingBar()
         }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 12.dp)) {      // Patch 89: a more compact sheet
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 12.dp)) {      // Patch 89: a more compact sheet (Patch 112: above the navigation buttons)
             if (showAll && i != null) {
                 Row(Modifier.offset(x = (-12).dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { showAll = false }) {
