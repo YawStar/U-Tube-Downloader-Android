@@ -581,5 +581,12 @@
   "No release has been published yet.": "Release မထုတ်ရသေးပါ။",
   "GitHub is limiting requests right now. Try again in a little while.": "GitHub က ခေတ္တကန့်သတ်ထားသည်။ ခဏနေမှ ပြန်စမ်းပါ။",
   "GitHub answered with error {}.": "GitHub က error {} ပြန်ပေးသည်။",
-  "Could not reach GitHub. Check the internet connection.": "GitHub ကို မရောက်နိုင်ပါ။ အင်တာနက်ကို စစ်ပါ။"
+  "Could not reach GitHub. Check the internet connection.": "GitHub ကို မရောက်နိုင်ပါ။ အင်တာနက်ကို စစ်ပါ။",
+  "1 update available": "အပ်ဒိတ် ၁ ခု ရှိပါသည်",
+  "Version {} is ready to download": "ဗားရှင်း {} ကို ဒေါင်းလုဒ်လုပ်ရန် အဆင်သင့်ဖြစ်ပါပြီ",
+  "Tap to see changes and install": "ပြောင်းလဲမှုများကြည့်ရန်နှင့် ထည့်သွင်းရန် နှိပ်ပါ",
+  "What's Changed": "ပြောင်းလဲမှုများ",
+  "No release notes were written for this version.": "ဤဗားရှင်းအတွက် မှတ်ချက် မရေးထားပါ။",
+  "Ignore": "လျစ်လျူရှုမည်",
+  "Update": "အပ်ဒိတ်လုပ်မည်"
 }

@@ -2,6 +2,9 @@ package com.yawstar.utubedownloader
 
 import android.content.Context
 import android.os.Build
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -28,6 +31,31 @@ object AppUpdate {
         val newer: Boolean = false,
         val published: String = "",
     )
+
+    /** Patch 107: the newer release found when the app was opened (null = none / not checked). The Home bell shows while this is set. */
+    var found by mutableStateOf<Result?>(null)
+        private set
+    /** The tag the person chose to Ignore: no bell for that version (a still newer one shows again). */
+    var ignoredTag by mutableStateOf("")
+        private set
+    private var started = false
+
+    /** Is there a new version to tell about (newer than the installed one and not ignored)? */
+    fun visible(): Boolean = found?.let { it.error == null && it.newer && it.tag != ignoredTag } == true
+
+    /** Called once when the app opens: looks at GitHub in the background. A failed check (no internet) is tried again next time. */
+    suspend fun checkOnStart(ctx: Context, current: String) {
+        if (started) return
+        ignoredTag = ctx.getSharedPreferences("yawstar", Context.MODE_PRIVATE).getString("ignored_app_tag", "") ?: ""
+        val r = check(current)
+        if (r.error == null) { started = true; found = if (r.newer) r else null }
+    }
+
+    fun ignore(ctx: Context) {
+        val t = found?.tag ?: return
+        ctx.getSharedPreferences("yawstar", Context.MODE_PRIVATE).edit().putString("ignored_app_tag", t).apply()
+        ignoredTag = t
+    }
 
     suspend fun check(current: String): Result = withContext(Dispatchers.IO) {
         try {

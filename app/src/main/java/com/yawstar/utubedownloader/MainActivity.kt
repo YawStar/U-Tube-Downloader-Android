@@ -48,6 +48,7 @@ import androidx.compose.ui.text.input.ImeAction
 import kotlinx.coroutines.delay
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -177,6 +178,11 @@ fun AppRoot(shared: String) {
     var playlistUrl by remember { mutableStateOf<String?>(null) }    // Patch 66: playlist screen
     var clipUrl by remember { mutableStateOf<String?>(null) }
     var address by remember { mutableStateOf("") }      // Patch 43: the pasted link shown in the Home address bar
+    // Patch 107: look for a new app version when the app opens; the Home bell shows it (list dialog -> changes dialog)
+    val appVersion = remember { try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" } catch (_: Exception) { "" } }
+    var updList by remember { mutableStateOf(false) }
+    var updNotes by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { AppUpdate.checkOnStart(ctx, appVersion) }
 
     // Clipboard monitor: Android lets an app read the clipboard only while its window has focus.
     val focused = LocalWindowInfo.current.isWindowFocused
@@ -235,6 +241,7 @@ fun AppRoot(shared: String) {
                     onUrl = { clipUrl = null; sheetUrl = it },
                     onSearch = { searching = true },
                     address = address, onAddress = { address = it },
+                    updateAvailable = AppUpdate.visible(), onUpdate = { updList = true },
                     clipUrl = clipUrl?.takeIf { !ClipMonitor.isHandled(ctx, it) },
                     onClipShown = { clipUrl?.let { u -> ClipMonitor.markHandled(ctx, u) }; clipUrl = null })
                 else if (tab == 1) DownloadsScreen(onSignIn = { loginUrl = it; loginReopen = false; login = true }, onRedownload = { cardInit = CardInit(); sheetUrl = it },
@@ -242,6 +249,42 @@ fun AppRoot(shared: String) {
                 else SettingsScreen(onSignIn = { loginUrl = it; loginReopen = false; login = true })
             }
         }
+    }
+
+    AppUpdate.found?.takeIf { AppUpdate.visible() }?.let { r ->
+        if (updNotes) AppUpdateNotes(r,
+            onIgnore = { AppUpdate.ignore(ctx); updNotes = false; updList = false },
+            onCancel = { updNotes = false },
+            onUpdate = {
+                updNotes = false; updList = false
+                try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(r.apkUrl ?: r.pageUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                catch (_: Exception) { Lang.toast(ctx, "No app can open this link", Toast.LENGTH_SHORT).show() }
+            })
+        else if (updList) AlertDialog(onDismissRequest = { updList = false },
+            title = { Text("Update") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("1 update available")
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.primaryContainer)
+                        .clickable { updNotes = true }.padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.12f)),
+                            contentAlignment = Alignment.Center) {
+                            Icon(AppIcons.Upgrade, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                        }
+                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                            Text("Version ${r.tag} is ready to download", fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Text("Tap to see changes and install", fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f))
+                        }
+                        IconButton(onClick = { AppUpdate.ignore(ctx); updList = false }) {
+                            Icon(Icons.Filled.Close, contentDescription = "Ignore", tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { updList = false }) { Text("Dismiss") } })
     }
 
     playlistUrl?.let { pu ->
@@ -274,7 +317,8 @@ fun AppRoot(shared: String) {
 
 @Composable
 fun HomeScreen(onOpen: (String) -> Unit, onUrl: (String) -> Unit, onSearch: () -> Unit,
-               address: String, onAddress: (String) -> Unit, clipUrl: String?, onClipShown: () -> Unit) {
+               address: String, onAddress: (String) -> Unit, clipUrl: String?, onClipShown: () -> Unit,
+               updateAvailable: Boolean = false, onUpdate: () -> Unit = {}) {
     val ctx = LocalContext.current
     // When a video link was copied, the paste button opens up to "Link you copied", then shrinks back to the icon.
     var pasteExpanded by remember { mutableStateOf(false) }
@@ -286,14 +330,20 @@ fun HomeScreen(onOpen: (String) -> Unit, onUrl: (String) -> Unit, onSearch: () -
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().statusBarsPadding().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(buildAnnotatedString {
-                withStyle(SpanStyle(color = Color(0xFFEF5350), fontWeight = FontWeight.ExtraBold, fontSize = 24.sp)) {
-                    append("YawStar")
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(buildAnnotatedString {
+                    withStyle(SpanStyle(color = Color(0xFFEF5350), fontWeight = FontWeight.ExtraBold, fontSize = 24.sp)) {
+                        append("YawStar")
+                    }
+                    withStyle(SpanStyle(fontWeight = FontWeight.Normal, fontSize = 18.sp)) {
+                        append(" U-Tube Downloader")
+                    }
+                }, modifier = Modifier.weight(1f).padding(top = 8.dp, bottom = 14.dp))   // Patch 24: more room under the title
+                // Patch 107: the bell shows only while a new app version is waiting
+                if (updateAvailable) IconButton(onClick = onUpdate, modifier = Modifier.padding(top = 8.dp, bottom = 14.dp)) {
+                    BadgedBox(badge = { Badge() }) { Icon(Icons.Outlined.Notifications, contentDescription = "Update available") }
                 }
-                withStyle(SpanStyle(fontWeight = FontWeight.Normal, fontSize = 18.sp)) {
-                    append(" U-Tube Downloader")
-                }
-            }, modifier = Modifier.padding(top = 8.dp, bottom = 14.dp))   // Patch 24: more room under the title
+            }
 
             // Search bar (Patch 27): tapping it opens the search page with history and "Link you copied"
             Row(Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(28.dp))
@@ -595,4 +645,39 @@ private fun DownloadsTabIcon(selected: Boolean) {
     androidx.compose.material3.BadgedBox(badge = { if (count > 0) androidx.compose.material3.Badge { Text("$count") } }) {
         Icon(if (selected) AppIcons.DownloadFilled else AppIcons.DownloadOutlined, contentDescription = null)
     }
+}
+
+/** Patch 107: "What's Changed": the release notes of GitHub (plain text: # headings bold, - items as bullets), Ignore / Cancel / Update. */
+@Composable
+private fun AppUpdateNotes(r: AppUpdate.Result, onIgnore: () -> Unit, onCancel: () -> Unit, onUpdate: () -> Unit) {
+    AlertDialog(onDismissRequest = onCancel,
+        icon = null,
+        title = { Text(r.tag) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("What's Changed", fontSize = 22.sp, fontWeight = FontWeight.Medium)
+                HorizontalDivider()
+                val lines = r.notes.lines().map { it.trimEnd() }
+                if (lines.all { it.isBlank() }) Text("No release notes were written for this version.", fontSize = 14.sp)
+                for (l in lines) {
+                    val t = l.trim()
+                    when {
+                        t.isEmpty() -> Spacer(Modifier.height(2.dp))
+                        t.startsWith("#") -> Text(t.trimStart('#').trim().replace("**", ""), fontSize = 17.sp, fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(top = 6.dp))
+                        t.startsWith("- ") || t.startsWith("* ") -> Text("\u2022 " + t.drop(2).replace("**", ""), fontSize = 14.sp)
+                        else -> Text(t.replace("**", ""), fontSize = 14.sp)
+                    }
+                }
+                if (r.apkName != null) Text("File: ${r.apkName} (${android.text.format.Formatter.formatShortFileSize(LocalContext.current, r.apkSize)})",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+            }
+        },
+        confirmButton = { TextButton(onClick = onUpdate) { Text("Update") } },
+        dismissButton = {
+            Row {
+                TextButton(onClick = onIgnore) { Text("Ignore") }
+                TextButton(onClick = onCancel) { Text("Cancel") }
+            }
+        })
 }
