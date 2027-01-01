@@ -92,6 +92,8 @@ class DlItem(val url: String, val option: FormatOption, val client: String?) {
     var incognito = false                // Patch 94: shown as "Incognito download" in the notification
     var isConvert = false                // Patch 36: a "Convert to H.264" job, not a download
     var onCancel: (() -> Unit)? = null   // Patch 36: stops the ffmpeg process of a convert job
+    /** Patch 108: ffmpeg is re-encoding this item right now (Convert to H.264 job, or Convert to AVC after the download) - shown as Converting, not Downloading. */
+    val converting: Boolean get() = running && !failed && (isConvert || status.startsWith("Converting"))
 }
 
 /** Builds the yt-dlp request and a printable copy of the command at the same time (for the Log tab). */

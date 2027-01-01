@@ -33,7 +33,14 @@ class DownloadService : Service() {
                 val active = Downloads.items.filter { it.running }
                 if (active.isEmpty()) break
                 val pct = (active.map { it.progress }.average() * 100).toInt()
-                nm.notify(1, notif("${active.size} download(s) • $pct%", pct))
+                // Patch 108: a re-encode (Convert to H.264 / AVC) is called Converting, not download
+                val conv = active.count { it.converting }
+                val text = when {
+                    conv == 0 -> "${active.size} download(s) • $pct%"
+                    conv == active.size -> "$conv converting • $pct%"
+                    else -> "${active.size - conv} download(s), $conv converting • $pct%"
+                }
+                nm.notify(1, notif(text, pct))
                 delay(1000)
             }
             stopForeground(STOP_FOREGROUND_REMOVE)

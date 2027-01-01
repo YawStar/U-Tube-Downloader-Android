@@ -588,5 +588,8 @@
   "What's Changed": "ပြောင်းလဲမှုများ",
   "No release notes were written for this version.": "ဤဗားရှင်းအတွက် မှတ်ချက် မရေးထားပါ။",
   "Ignore": "လျစ်လျူရှုမည်",
-  "Update": "အပ်ဒိတ်လုပ်မည်"
+  "Update": "အပ်ဒိတ်လုပ်မည်",
+  "{} converting • {}%": "ပြောင်းနေသည် {} ခု • {}%",
+  "{} download(s), {} converting • {}%": "ဒေါင်းလုဒ် {} ခု၊ ပြောင်းနေသည် {} ခု • {}%",
+  "Converting": "ပြောင်းနေသည်"
 }

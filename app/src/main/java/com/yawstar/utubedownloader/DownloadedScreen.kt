@@ -432,7 +432,7 @@ fun DownloadsScreen(onSignIn: (String?) -> Unit, onRedownload: (String) -> Unit 
                         }
                     }
                     if (active.isNotEmpty()) {
-                        item { Text("Downloading", fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+                        item { Text(if (active.all { it.converting }) "Converting" else "Downloading", fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
                         items(active, key = { it.id }) { ActiveRow(it, onSignIn, onRetry) }
                         item { HorizontalDivider(Modifier.padding(vertical = 4.dp)) }
