@@ -395,8 +395,9 @@ fun BrowserScreen(start: String, onClose: () -> Unit, onDownload: (String) -> Un
         w.settings.loadWithOverviewMode = st.mode != 0
     }
     fun setUa(w: WebView, url: String) {
-        st.ownUa = !LoginSites.forUrl(url).chromeUa      // Facebook: the WebView's own identity
-        st.mode = if (st.ownUa) 0 else 1
+        st.ownUa = !LoginSites.forUrl(url).chromeUa      // Facebook
+        // Patch 106: Facebook's phone page stays white in this browser with both phone identities (tested on a phone); its desktop page shows.
+        st.mode = if (st.ownUa) 2 else 1
         st.retries = 0
         applyMode(w)
     }
