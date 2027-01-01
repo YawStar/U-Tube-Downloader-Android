@@ -152,6 +152,9 @@ private val accentOpts = listOf("material_you" to "Material You", "blue" to "Blu
     "purple" to "Purple", "yellow" to "Yellow", "orange" to "Orange", "mono" to "Monochrome")
 private val thumbOpts = listOf(1 to "Home (link preview)", 2 to "Downloads", 4 to "Download queue")
 private val cardOpts = listOf(1 to "Duration", 2 to "File size", 4 to "Date", 8 to "File type")
+/** Patch 110: the parts of the download sheet (the card that opens after Fetch) that can be hidden. Bit values are used by FormatSheet (sheetShows). */
+private val sheetOpts = listOf(1 to "Save to (folder and free space)", 2 to "More formats", 4 to "Thumbnail", 8 to "Chapters",
+    16 to "Subtitles", 32 to "SponsorBlock", 64 to "Embed metadata", 128 to "Convert to AVC", 256 to "Incognito", 512 to "Cut")
 
 /** Patch 48: a dialog with check boxes; the answer is a bit mask. */
 @Composable
@@ -287,7 +290,7 @@ private fun GeneralPage(onBack: () -> Unit) {
         "theme" -> RadioDialog("Theme", themeOpts, Prefs.theme, { Prefs.setTheme(ctx, it) }) { dlg = null }
         "accent" -> RadioDialog("Accents", accentOpts, Prefs.accent, { Prefs.setAccent(ctx, it) }) { dlg = null }
         "thumbs" -> CheckDialog("Hide thumbnails", thumbOpts, Prefs.hideThumbs, { Prefs.setHideThumbs(ctx, it) }) { dlg = null }
-        "card" -> CheckDialog("Modify download card", cardOpts, Prefs.cardInfo, { Prefs.setCardInfo(ctx, it) }) { dlg = null }
+        "card" -> CardDialog { dlg = null }
         "label" -> RadioDialog("Label visibility", labelOpts, Prefs.labelMode, { Prefs.setLabelMode(ctx, it) }) { dlg = null }
         "home" -> RadioDialog("Preferred home screen", homeOpts, home, { home = it; Prefs.setHomeScreen(ctx, it) }) { dlg = null }
         "engine" -> RadioDialog("Preferred search engine", engineOpts, engine, { engine = it; Prefs.setSearchEngine(ctx, it) }) { dlg = null }
@@ -298,7 +301,38 @@ private fun thumbSummary(mask: Int): String =
     thumbOpts.filter { (mask and it.first) != 0 }.joinToString(", ") { it.second }.ifEmpty { "Shown everywhere" }
 
 private fun cardSummary(mask: Int): String =
-    cardOpts.filter { (mask and it.first) != 0 }.joinToString(", ") { it.second }.ifEmpty { "Title only" }
+    cardOpts.filter { (mask and it.first) != 0 }.joinToString(", ") { it.second }.ifEmpty { "Title only" } +
+        (Prefs.cardHide.let { h -> val n = sheetOpts.count { (h and it.first) != 0 }; if (n > 0) "  |  $n hidden in the download sheet" else "" })
+
+/** Patch 110: Modify download card: what the Downloaded list card shows, and which parts of the download sheet (after Fetch) are shown. */
+@Composable
+private fun CardDialog(onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    var info by remember { mutableIntStateOf(Prefs.cardInfo) }
+    var hide by remember { mutableIntStateOf(Prefs.cardHide) }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Modify download card") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("Downloaded list", fontSize = 13.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
+                cardOpts.forEach { (bit, label) ->
+                    Row(Modifier.fillMaxWidth().clickable { info = info xor bit }, verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = (info and bit) != 0, onCheckedChange = { info = info xor bit }); Text(label)
+                    }
+                }
+                Text("Download sheet (after Fetch)", fontSize = 13.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(top = 12.dp))
+                sheetOpts.forEach { (bit, label) ->
+                    Row(Modifier.fillMaxWidth().clickable { hide = hide xor bit }, verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = (hide and bit) == 0, onCheckedChange = { hide = hide xor bit }); Text(label)
+                    }
+                }
+                Text("A part that is hidden keeps the value from Settings; it just is not shown on the sheet.", fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+            }
+        },
+        confirmButton = { TextButton(onClick = { Prefs.setCardInfo(ctx, info); Prefs.setCardHide(ctx, hide); onDismiss() }) { Text("OK") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
+}
 
 // ---- Folders ----
 

@@ -45,6 +45,9 @@ class CardInit(
     val replaceId: String? = null
 )
 
+/** Patch 110: Settings > General > Modify download card: is this part of the sheet shown? (bits of Prefs.cardHide = hidden) */
+private fun sheetShows(bit: Int) = (Prefs.cardHide and bit) == 0
+
 /** sheet: thumbnail + title, Music / Video choices with radio buttons, "More formats", Download. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -189,7 +192,7 @@ fun FormatSheet(
                         val curName = over?.second ?: if (isAud) Prefs.audioName(ctx) else Prefs.videoName(ctx)
                         val sub = Downloads.saveSubdir(ctx, url, isAud)
                         val shownPath = Prefs.relPath(curBase, curName).let { p -> if (sub.isEmpty()) p else "$p/$sub" }
-                        SaveToRow(shownPath, over != null, onChange = { folderDlg = true }, onDefault = { if (isAud) aFolder = null else vFolder = null })
+                        if (sheetShows(1)) SaveToRow(shownPath, over != null, onChange = { folderDlg = true }, onDefault = { if (isAud) aFolder = null else vFolder = null })
                         if (folderDlg) FolderDialog("Save to", if (isAud) listOf("Download", "Music") else listOf("Download", "Movies", "DCIM"),
                             curBase, curName, { b, n -> val c = b to Prefs.cleanName(n); if (isAud) aFolder = c else vFolder = c }) { folderDlg = false }
                         // Patch 66: a video link that carries a playlist (watch?v=...&list=...)
@@ -207,7 +210,7 @@ fun FormatSheet(
                         SectionTitle("Video")
                         listOfNotNull(i.quick, i.high).distinct().forEach { o -> OptionRow(o, selected === o, false) { selected = o } }
                         HorizontalDivider(Modifier.padding(top = 4.dp))
-                        Row(Modifier.fillMaxWidth().clickable { showAll = true }.padding(vertical = 10.dp),
+                        if (sheetShows(2)) Row(Modifier.fillMaxWidth().clickable { showAll = true }.padding(vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             Text("More formats", fontSize = 16.sp, modifier = Modifier.weight(1f))
                             Text("All  ›", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -226,21 +229,22 @@ fun FormatSheet(
                         val eAvc = adjust.avc ?: Prefs.convertH264(ctx)
                         val eMask = adjust.sbMask ?: Prefs.sbMask(ctx)
                         val eIncog = adjust.incognito ?: Prefs.incognito(ctx)
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        val anyChip = (Prefs.cardHide and 1020) != 1020      // bits 4..512 = the chips
+                        if (anyChip) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text("Adjust this download", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.weight(1f))
                             if (adjust != DlAdjust()) TextButton(onClick = { adjust = DlAdjust() }) { Text("Reset") }
                         }
-                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(selected = eThumb || (!isAudio && eSave), onClick = { adjDlg = 1 }, label = { Text("Thumbnail") })
-                            if (!isAudio) FilterChip(selected = eChap || eSplit, onClick = { adjDlg = 2 }, label = { Text("Chapters") })
-                            if (!isAudio) FilterChip(selected = eEmbS || eSavS || eAutoS, onClick = { adjDlg = 3 }, label = { Text("Subtitles") })
-                            FilterChip(selected = eSb && eMask != 0, onClick = { adjDlg = 4 }, label = { Text("SponsorBlock") })
-                            FilterChip(selected = eMeta, onClick = { adjust = adjust.copy(metadata = !eMeta) }, label = { Text("Embed metadata") })
-                            if (!isAudio) FilterChip(selected = eAvc, onClick = { adjust = adjust.copy(avc = !eAvc) }, label = { Text("Convert to AVC") })
-                            FilterChip(selected = eIncog, onClick = { adjust = adjust.copy(incognito = !eIncog) }, label = { Text("Incognito") },
+                        if (anyChip) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (sheetShows(4)) FilterChip(selected = eThumb || (!isAudio && eSave), onClick = { adjDlg = 1 }, label = { Text("Thumbnail") })
+                            if (sheetShows(8) && !isAudio) FilterChip(selected = eChap || eSplit, onClick = { adjDlg = 2 }, label = { Text("Chapters") })
+                            if (sheetShows(16) && !isAudio) FilterChip(selected = eEmbS || eSavS || eAutoS, onClick = { adjDlg = 3 }, label = { Text("Subtitles") })
+                            if (sheetShows(32)) FilterChip(selected = eSb && eMask != 0, onClick = { adjDlg = 4 }, label = { Text("SponsorBlock") })
+                            if (sheetShows(64)) FilterChip(selected = eMeta, onClick = { adjust = adjust.copy(metadata = !eMeta) }, label = { Text("Embed metadata") })
+                            if (sheetShows(128) && !isAudio) FilterChip(selected = eAvc, onClick = { adjust = adjust.copy(avc = !eAvc) }, label = { Text("Convert to AVC") })
+                            if (sheetShows(256)) FilterChip(selected = eIncog, onClick = { adjust = adjust.copy(incognito = !eIncog) }, label = { Text("Incognito") },
                                 leadingIcon = { Icon(AppIcons.Moon, null, Modifier.size(18.dp)) })
-                            if (i.duration > 0) FilterChip(selected = adjust.cutStart != null, onClick = { adjDlg = 5 }, label = { Text("Cut") })
+                            if (sheetShows(512) && i.duration > 0) FilterChip(selected = adjust.cutStart != null, onClick = { adjDlg = 5 }, label = { Text("Cut") })
                         }
                         if (adjDlg == 5) CutDialog(i.duration, adjust.cutStart, adjust.cutEnd,
                             onApply = { s, e -> adjust = adjust.copy(cutStart = s, cutEnd = e); adjDlg = 0 }, onDismiss = { adjDlg = 0 })

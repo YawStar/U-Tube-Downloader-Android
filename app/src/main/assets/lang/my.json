@@ -591,5 +591,11 @@
   "Update": "အပ်ဒိတ်လုပ်မည်",
   "{} converting • {}%": "ပြောင်းနေသည် {} ခု • {}%",
   "{} download(s), {} converting • {}%": "ဒေါင်းလုဒ် {} ခု၊ ပြောင်းနေသည် {} ခု • {}%",
-  "Converting": "ပြောင်းနေသည်"
+  "Converting": "ပြောင်းနေသည်",
+  "Save to (folder and free space)": "သိမ်းမည့်နေရာ (ဖိုဒါနှင့် နေရာလွတ်)",
+  "Download sheet (after Fetch)": "ဒေါင်းလုဒ်ကတ် (Fetch လုပ်ပြီးနောက်)",
+  "Downloaded list": "ဒေါင်းလုဒ်ပြီးစာရင်း",
+  "A part that is hidden keeps the value from Settings; it just is not shown on the sheet.": "ဖျောက်ထားသောအပိုင်းသည် Settings ထဲက တန်ဖိုးအတိုင်း ဆက်လုပ်ပါမည်၊ ကတ်ပေါ်တွင်သာ မပြတော့ပါ။",
+  "{} hidden in the download sheet": "ဒေါင်းလုဒ်ကတ်တွင် {} ခု ဖျောက်ထား",
+  "SponsorBlock": "SponsorBlock"
 }

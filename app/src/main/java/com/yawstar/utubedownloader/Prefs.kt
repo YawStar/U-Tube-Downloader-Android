@@ -17,6 +17,7 @@ object Prefs {
     var accent by mutableStateOf("purple")      // Patch 48: material_you | blue | red | green | purple | yellow | orange | mono
     var highContrast by mutableStateOf(false)   // Patch 48: pure black (dark) / pure white (light)
     var hideThumbs by mutableIntStateOf(0)      // Patch 48: bit 1 = link preview on Home, 2 = Downloaded list, 4 = Downloading list
+    var cardHide by mutableIntStateOf(0)        // Patch 110: parts of the download sheet (after Fetch) the person hid, see SHEET_PARTS in Settings.kt
     var cardInfo by mutableIntStateOf(3)        // Patch 48: Downloaded card info, bit 1 duration, 2 size, 4 date, 8 type
 
     fun init(ctx: Context) {
@@ -26,10 +27,12 @@ object Prefs {
         highContrast = p(ctx).getBoolean("high_contrast", false)
         hideThumbs = p(ctx).getInt("hide_thumbs", 0)
         cardInfo = p(ctx).getInt("card_info", 3)
+        cardHide = p(ctx).getInt("card_hide", 0)
     }
     fun setAccent(ctx: Context, v: String) { accent = v; p(ctx).edit().putString("accent", v).apply() }
     fun setHighContrast(ctx: Context, v: Boolean) { highContrast = v; p(ctx).edit().putBoolean("high_contrast", v).apply() }
     fun setHideThumbs(ctx: Context, v: Int) { hideThumbs = v; p(ctx).edit().putInt("hide_thumbs", v).apply() }
+    fun setCardHide(ctx: Context, v: Int) { cardHide = v; p(ctx).edit().putInt("card_hide", v).apply() }
     fun setCardInfo(ctx: Context, v: Int) { cardInfo = v; p(ctx).edit().putInt("card_info", v).apply() }
 
     /** Patch 48: "Use item URL instead of playlist URL": a YouTube video link that also carries a playlist is cut down to the video itself. */
