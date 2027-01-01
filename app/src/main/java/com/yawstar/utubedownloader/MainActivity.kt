@@ -506,19 +506,21 @@ fun BrowserScreen(start: String, onClose: () -> Unit, onDownload: (String) -> Un
                                     else androidx.compose.ui.text.input.TextFieldValue(current)
                         },
                     decorationBox = { inner -> Box(Modifier.fillMaxHeight(), contentAlignment = Alignment.CenterStart) { inner() } })
-                TextButton(onClick = {
-                    val n = Cookies.exportForUrl(ctx, current)
-                    val site = LoginSites.forUrl(current)
-                    Lang.toast(ctx, when {
-                        n == 0 -> "No cookies found - sign in first"
-                        site.canDetect && !Cookies.signedIn(ctx, site) -> "Saved $n cookies, but no ${site.name} login was found - sign in first"
-                        else -> "Saved $n cookies"
-                    }, Toast.LENGTH_LONG).show()
-                }) { Text("🍪 Use login") }
                 // Patch 105: ⋮ menu like the login page of Settings > Account (Reload / Switch browser type / Copy link / Open in browser)
                 Box {
                     TextButton(onClick = { menuOpen = true }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("⋮", fontSize = 20.sp) }
                     androidx.compose.material3.DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        // Patch 113: "Use login" moved into this menu (it was a button beside the address bar)
+                        androidx.compose.material3.DropdownMenuItem(text = { Text("🍪 Use login") }, onClick = {
+                            menuOpen = false
+                            val n = Cookies.exportForUrl(ctx, current)
+                            val site = LoginSites.forUrl(current)
+                            Lang.toast(ctx, when {
+                                n == 0 -> "No cookies found - sign in first"
+                                site.canDetect && !Cookies.signedIn(ctx, site) -> "Saved $n cookies, but no ${site.name} login was found - sign in first"
+                                else -> "Saved $n cookies"
+                            }, Toast.LENGTH_LONG).show()
+                        })
                         androidx.compose.material3.DropdownMenuItem(text = { Text("Reload") },
                             onClick = { menuOpen = false; wv?.reload() })
                         androidx.compose.material3.DropdownMenuItem(text = { Text("Switch browser type") }, onClick = {
