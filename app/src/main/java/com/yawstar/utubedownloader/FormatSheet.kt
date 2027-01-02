@@ -125,7 +125,7 @@ fun FormatSheet(
         }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    AppSheet(onDismissRequest = onDismiss, skipPartiallyExpanded = true) {
         val i = info
         val e = err
         // Patch 75/76: a thin bar runs along the top while the link is still being read (quick list shown, complete list coming)
@@ -324,6 +324,8 @@ fun FormatSheet(
                     val withFolder = adjust.copy(folderBase = over?.first, folderName = over?.second)
                     onStart(it, i.client, customName ?: i.autoName?.replace(Regex("[\\\\/:*?\"<>|]"), "_")?.trim()?.takeIf { n -> n.isNotEmpty() }, withFolder.takeIf { a -> a != DlAdjust() }) } }, enabled = selected != null,
                     modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(24.dp)) {
+                    Icon(AppIcons.ArrowDown, contentDescription = null, modifier = Modifier.size(20.dp))      // Patch 115
+                    Spacer(Modifier.width(8.dp))
                     Text("Download", fontSize = 17.sp)
                 }
             }

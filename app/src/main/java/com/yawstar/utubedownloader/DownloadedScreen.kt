@@ -492,7 +492,7 @@ fun DownloadsScreen(onSignIn: (String?) -> Unit, onRedownload: (String) -> Unit 
 
     // ----- ⋮ bottom sheet -----
     menuFor?.let { f ->
-        ModalBottomSheet(onDismissRequest = { menuFor = null }) {
+        AppSheet(onDismissRequest = { menuFor = null }) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 if ((Prefs.hideThumbs and 2) == 0) Thumb(f, Modifier.size(64.dp))
@@ -550,7 +550,7 @@ fun DownloadsScreen(onSignIn: (String?) -> Unit, onRedownload: (String) -> Unit 
     // ----- Patch 56: ⋮ sheet of a "File not found" record -----
     goneMenu?.let { e ->
         val link = e.url.ifBlank { DlMeta.get(ctx, e.name)?.url ?: "" }
-        ModalBottomSheet(onDismissRequest = { goneMenu = null }) {
+        AppSheet(onDismissRequest = { goneMenu = null }) {
             Text(e.name.substringBeforeLast('.'), Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 15.sp)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),

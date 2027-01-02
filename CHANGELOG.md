@@ -1,6 +1,7 @@
 # YawStar U-Tube Downloader - Patch history
 
 Versioning: the app version is set in `version.properties` (VERSION_NAME=MAJOR.MINOR.PATCH). versionCode is calculated from it automatically.
+- Patch 115: after Patch 114 the Fetch sheet stayed as narrow as it was in portrait when the phone was rotated (only on the left side). All bottom sheets now use AppSheet (new Sheets.kt): a new sheet window is opened when the orientation changes and the sheet may be as wide as the screen in landscape. The Download button of the Fetch sheet has a down arrow in front of the text (AppIcons.ArrowDown).
 - Patch 114: rotating the phone no longer closes the Fetch sheet. MainActivity and WebLoginActivity handle orientation / screen size changes themselves (android:configChanges), so the screen is not rebuilt: the open sheet with its chosen format, the in-app browser page, dialogs and scroll positions stay as they were. Language / dark mode changes still rebuild the screen as before.
 - Patch 113: in-app browser: the "Use login" button moved into the ⋮ menu (first item), so the address bar has the room. It does the same as before (saves the cookies of the page for the download).
 - Patch 112: the bottom sheets (download sheet after Fetch, the ⋮ menus of the Downloaded list, the language sheet of the setup wizard) now stop above the Home / Back / Menu buttons of phones that use the 3-button navigation bar. The Download button was hidden behind them. Phones with gesture navigation look as before.

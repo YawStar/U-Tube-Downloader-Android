@@ -306,7 +306,7 @@ private const val LAST_PAGE = 3
 @Composable
 private fun LanguageSheet(onDismiss: () -> Unit) {
     val ctx = LocalContext.current
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    AppSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
             IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, contentDescription = "Close") }
             Text("Select your language", fontSize = 24.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(vertical = 12.dp))
